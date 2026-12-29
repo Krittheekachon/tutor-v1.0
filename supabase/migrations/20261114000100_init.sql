@@ -2,6 +2,7 @@
 -- ตารางสอนของฉัน — Supabase schema
 -- วิธีใช้: เปิด Supabase Dashboard > SQL Editor > New query
 -- วางทั้งไฟล์แล้วกด Run เพียงครั้งเดียว
+-- ไฟล์นี้รันซ้ำได้ (idempotent) เพราะ Supabase Preview Branch อาจเริ่มจาก schema ที่มีตารางอยู่แล้ว
 -- ============================================================
 
 create extension if not exists pgcrypto;
@@ -71,7 +72,7 @@ end;
 $$;
 
 -- ---------- ตารางข้อมูล ----------
-create table public.students (
+create table if not exists public.students (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   nickname text not null,
@@ -84,7 +85,7 @@ create table public.students (
   constraint students_id_owner_unique unique (id, owner_id)
 );
 
-create table public.courses (
+create table if not exists public.courses (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   student_id uuid not null,
@@ -105,7 +106,7 @@ create table public.courses (
     references public.students (id, owner_id) on delete cascade
 );
 
-create table public.schedule_rules (
+create table if not exists public.schedule_rules (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   course_id uuid not null,
@@ -125,7 +126,7 @@ create table public.schedule_rules (
     references public.courses (id, owner_id) on delete cascade
 );
 
-create table public.sessions (
+create table if not exists public.sessions (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   course_id uuid not null,
@@ -161,7 +162,7 @@ create table public.sessions (
     references public.schedule_rules (id, owner_id) on delete cascade
 );
 
-create table public.lesson_logs (
+create table if not exists public.lesson_logs (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   session_id uuid not null,
@@ -179,7 +180,7 @@ create table public.lesson_logs (
     references public.courses (id, owner_id) on delete cascade
 );
 
-create table public.payments (
+create table if not exists public.payments (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   course_id uuid not null,
@@ -195,7 +196,7 @@ create table public.payments (
     references public.courses (id, owner_id) on delete cascade
 );
 
-create table public.attachments (
+create table if not exists public.attachments (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   course_id uuid not null,
@@ -213,51 +214,51 @@ create table public.attachments (
 );
 
 -- ---------- Indexes ----------
-create index students_owner_archived_idx on public.students (owner_id, archived_at);
-create index courses_owner_student_idx on public.courses (owner_id, student_id);
-create index courses_owner_archived_idx on public.courses (owner_id, archived_at);
-create index schedule_rules_owner_course_active_idx on public.schedule_rules (owner_id, course_id, active);
-create index sessions_owner_date_idx on public.sessions (owner_id, session_date, start_time);
-create index sessions_owner_course_date_idx on public.sessions (owner_id, course_id, session_date);
-create index sessions_owner_status_idx on public.sessions (owner_id, status);
-create index lesson_logs_owner_course_taught_idx on public.lesson_logs (owner_id, course_id, taught_on);
-create index payments_owner_course_date_idx on public.payments (owner_id, course_id, received_on);
-create index attachments_owner_course_idx on public.attachments (owner_id, course_id);
+create index if not exists students_owner_archived_idx on public.students (owner_id, archived_at);
+create index if not exists courses_owner_student_idx on public.courses (owner_id, student_id);
+create index if not exists courses_owner_archived_idx on public.courses (owner_id, archived_at);
+create index if not exists schedule_rules_owner_course_active_idx on public.schedule_rules (owner_id, course_id, active);
+create index if not exists sessions_owner_date_idx on public.sessions (owner_id, session_date, start_time);
+create index if not exists sessions_owner_course_date_idx on public.sessions (owner_id, course_id, session_date);
+create index if not exists sessions_owner_status_idx on public.sessions (owner_id, status);
+create index if not exists lesson_logs_owner_course_taught_idx on public.lesson_logs (owner_id, course_id, taught_on);
+create index if not exists payments_owner_course_date_idx on public.payments (owner_id, course_id, received_on);
+create index if not exists attachments_owner_course_idx on public.attachments (owner_id, course_id);
 
 -- ---------- Triggers ----------
-create trigger students_set_updated_at
+create or replace trigger students_set_updated_at
 before update on public.students
 for each row execute function public.set_updated_at();
 
-create trigger courses_set_updated_at
+create or replace trigger courses_set_updated_at
 before update on public.courses
 for each row execute function public.set_updated_at();
 
-create trigger schedule_rules_set_updated_at
+create or replace trigger schedule_rules_set_updated_at
 before update on public.schedule_rules
 for each row execute function public.set_updated_at();
 
-create trigger sessions_set_updated_at
+create or replace trigger sessions_set_updated_at
 before update on public.sessions
 for each row execute function public.set_updated_at();
 
-create trigger lesson_logs_set_updated_at
+create or replace trigger lesson_logs_set_updated_at
 before update on public.lesson_logs
 for each row execute function public.set_updated_at();
 
-create trigger payments_set_updated_at
+create or replace trigger payments_set_updated_at
 before update on public.payments
 for each row execute function public.set_updated_at();
 
-create trigger sessions_guard_delete
+create or replace trigger sessions_guard_delete
 before delete on public.sessions
 for each row execute function public.guard_history_delete();
 
-create trigger courses_guard_delete
+create or replace trigger courses_guard_delete
 before delete on public.courses
 for each row execute function public.guard_history_delete();
 
-create trigger students_guard_delete
+create or replace trigger students_guard_delete
 before delete on public.students
 for each row execute function public.guard_history_delete();
 
@@ -290,6 +291,36 @@ alter table public.sessions enable row level security;
 alter table public.lesson_logs enable row level security;
 alter table public.payments enable row level security;
 alter table public.attachments enable row level security;
+
+-- ล้าง policy เดิมก่อน เพื่อให้ migration รันซ้ำบน branch ที่มี schema เดิมได้
+drop policy if exists students_select_own on public.students;
+drop policy if exists students_insert_own on public.students;
+drop policy if exists students_update_own on public.students;
+drop policy if exists students_delete_own on public.students;
+drop policy if exists courses_select_own on public.courses;
+drop policy if exists courses_insert_own on public.courses;
+drop policy if exists courses_update_own on public.courses;
+drop policy if exists courses_delete_own on public.courses;
+drop policy if exists schedule_rules_select_own on public.schedule_rules;
+drop policy if exists schedule_rules_insert_own on public.schedule_rules;
+drop policy if exists schedule_rules_update_own on public.schedule_rules;
+drop policy if exists schedule_rules_delete_own on public.schedule_rules;
+drop policy if exists sessions_select_own on public.sessions;
+drop policy if exists sessions_insert_own on public.sessions;
+drop policy if exists sessions_update_own on public.sessions;
+drop policy if exists sessions_delete_own on public.sessions;
+drop policy if exists lesson_logs_select_own on public.lesson_logs;
+drop policy if exists lesson_logs_insert_own on public.lesson_logs;
+drop policy if exists lesson_logs_update_own on public.lesson_logs;
+drop policy if exists lesson_logs_delete_own on public.lesson_logs;
+drop policy if exists payments_select_own on public.payments;
+drop policy if exists payments_insert_own on public.payments;
+drop policy if exists payments_update_own on public.payments;
+drop policy if exists payments_delete_own on public.payments;
+drop policy if exists attachments_select_own on public.attachments;
+drop policy if exists attachments_insert_own on public.attachments;
+drop policy if exists attachments_update_own on public.attachments;
+drop policy if exists attachments_delete_own on public.attachments;
 
 -- students
 create policy students_select_own on public.students
