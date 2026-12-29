@@ -14,6 +14,10 @@ assert.deepEqual(ids(sessions.map(s => s.id === 'a' ? { ...s, status: 'canceled'
 assert.deepEqual(ids(sessions.map(s => s.id === 'a' ? { ...s, session_date: '2026-12-06', status: 'moved' } : s)), ['taught', 'a', 'b'], 'moved lesson is preserved and extends the course end')
 assert.deepEqual(ids(sessions, course, [{ ...logs[0], actual_minutes: 30 }]), ['taught', 'a', 'b', 'c'], 'short teaching extends the course')
 assert.deepEqual(ids(sessions, course, [{ ...logs[0], actual_minutes: 180 }]), ['taught'], 'completed course retains history only')
+const withOld = [make('old', '2026-11-05'), ...sessions]
+assert.deepEqual(ids(withOld), ['old', 'taught', 'a', 'b'], 'in-progress course keeps a past unlogged appointment available')
+assert.deepEqual(ids(withOld, course, [{ ...logs[0], actual_minutes: 180 }]), ['taught'], 'completed course hides leftover unlogged appointments')
+assert.deepEqual(ids(withOld, { ...course, archived_at: '2026-11-14' }), ['taught'], 'archive hides unlogged appointments')
 assert.deepEqual(ids(sessions, { ...course, archived_at: '2026-11-14' }), ['taught'], 'archive hides upcoming appointments')
 assert.deepEqual(ids(sessions, { ...course, purchased_minutes: 240 }), ['taught', 'a', 'b', 'c'], 'renewal restores the same recurring calendar')
 assert.deepEqual(ids([...sessions, make('extra', '2026-11-16', { kind: 'extra' })]), ['taught', 'a', 'extra'], 'extra lesson consumes outstanding hours')

@@ -12,6 +12,7 @@ import {
 import { toThaiError } from '../lib/errors'
 import { useAppData } from '../state/AppDataContext'
 import type { Student } from '../lib/types'
+import { CourseFormModal } from './CourseFormModal'
 import {
   Badge,
   Button,
@@ -40,6 +41,7 @@ export function StudentDetailModal({
   const { pushToast } = useToast()
   const [busy, setBusy] = useState(false)
   const [confirmAction, setConfirmAction] = useState<'archive' | 'delete' | null>(null)
+  const [continueCourseId, setContinueCourseId] = useState<string | null>(null)
 
   const courses = useMemo(
     () =>
@@ -85,6 +87,10 @@ export function StudentDetailModal({
 
   if (!data) return null
 
+  const continueCourse = continueCourseId
+    ? courses.find((course) => course.id === continueCourseId) ?? null
+    : null
+
   async function handleArchive() {
     setBusy(true)
     try {
@@ -111,7 +117,9 @@ export function StudentDetailModal({
       await restoreStudent(student.id)
       const refreshed = await refresh()
       pushToast(
-        refreshed ? 'นำนักเรียนกลับจากคลังแล้ว' : 'นำกลับแล้ว แต่รีเฟรชข้อมูลไม่สำเร็จ',
+        refreshed
+          ? 'นำนักเรียนกลับจากคลังแล้ว คอร์สเดิมยังอยู่ในคลัง'
+          : 'นำกลับแล้ว แต่รีเฟรชข้อมูลไม่สำเร็จ',
         refreshed ? 'success' : 'warning',
       )
     } catch (error) {
@@ -242,7 +250,7 @@ export function StudentDetailModal({
         {student.archived_at && (
           <div className="inline-note">
             <Icon name="archive" size={16} />
-            นักเรียนอยู่ในคลัง ต้องนำกลับจากคลังก่อนจึงจะเพิ่มคอร์สใหม่ได้
+            นักเรียนอยู่ในคลัง ต้องนำกลับจากคลังก่อนจึงจะเพิ่มคอร์สใหม่ได้ — คอร์สเดิมยังอยู่ในคลัง
           </div>
         )}
 
@@ -298,10 +306,22 @@ export function StudentDetailModal({
                           : 'ยังไม่ตั้งตาราง'}
                       </p>
                     </div>
-                    <Button variant="ghost" size="sm" onClick={() => onOpenCourse(course.id)}>
-                      เปิดคอร์ส
-                      <Icon name="chevron-right" size={16} />
-                    </Button>
+                    <div className="section-actions-inline">
+                      {!student.archived_at && !course.archived_at && courseStats.completionDate && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          icon="repeat"
+                          onClick={() => setContinueCourseId(course.id)}
+                        >
+                          ต่อคอร์ส
+                        </Button>
+                      )}
+                      <Button variant="ghost" size="sm" onClick={() => onOpenCourse(course.id)}>
+                        เปิดคอร์ส
+                        <Icon name="chevron-right" size={16} />
+                      </Button>
+                    </div>
                   </div>
 
                   <div className="course-card-progress">
@@ -413,6 +433,20 @@ export function StudentDetailModal({
           if (!busy) setConfirmAction(null)
         }}
       />
+
+      {continueCourse && (
+        <CourseFormModal
+          open
+          mode="continue"
+          course={continueCourse}
+          student={student}
+          onClose={() => setContinueCourseId(null)}
+          onSaved={(newCourseId) => {
+            setContinueCourseId(null)
+            onOpenCourse(newCourseId)
+          }}
+        />
+      )}
     </>
   )
 }

@@ -9,7 +9,7 @@ export function CourseCompletionPrompt() {
   const { data, refresh } = useAppData()
   const { pushToast } = useToast()
   const [dismissed, setDismissed] = useState<string[]>([])
-  const [renewing, setRenewing] = useState(false)
+  const [continuing, setContinuing] = useState(false)
   const [busy, setBusy] = useState(false)
   const course = data?.courses.find(item => !item.archived_at && !dismissed.includes(item.id) &&
     !data.students.find(student => student.id === item.student_id)?.archived_at &&
@@ -17,7 +17,7 @@ export function CourseCompletionPrompt() {
       .reduce((sum, log) => sum + log.actual_minutes, 0) >= item.purchased_minutes)
   const student = data?.students.find(item => item.id === course?.student_id)
   if (!course || !student) return null
-  const dismiss = () => { setDismissed(ids => [...ids, course.id]); setRenewing(false) }
+  const dismiss = () => { setDismissed(ids => [...ids, course.id]); setContinuing(false) }
   async function finish() {
     if (busy || !course) return
     setBusy(true)
@@ -30,13 +30,13 @@ export function CourseCompletionPrompt() {
     finally { setBusy(false) }
   }
   return <>
-    <Modal open={!renewing} onClose={dismiss} busy={busy} title="สอนครบคอร์สแล้ว" subtitle={`${student.nickname} • ${course.subject}`} icon="check" size="md"
+    <Modal open={!continuing} onClose={dismiss} busy={busy} title="สอนครบคอร์สแล้ว" subtitle={`${student.nickname} • ${course.subject}`} icon="check" size="md"
       footer={<>
-        <Button variant="secondary" disabled={busy} onClick={() => setRenewing(true)}>ต่อคอร์ส</Button>
-        <Button icon="archive" loading={busy} onClick={() => void finish()}>จบคอร์สและเก็บเข้าคลัง</Button>
+        <Button variant="secondary" icon="archive" loading={busy} onClick={() => void finish()}>จบคอร์สและเก็บเข้าคลัง</Button>
+        <Button icon="repeat" disabled={busy} onClick={() => setContinuing(true)}>ต่อคอร์ส</Button>
       </>}>
-      <p>ต่อคอร์สเพื่อเพิ่มชั่วโมงและเรียนตามตารางเดิม หรือจบคอร์สเพื่อเก็บข้อมูลและประวัติทั้งหมดเข้าคลัง</p>
+      <p>ต่อคอร์สเพื่อเริ่มเทอมใหม่ด้วยชั่วโมงและวันเริ่มใหม่ หรือจบคอร์สเพื่อเก็บประวัติไว้</p>
     </Modal>
-    <CourseFormModal open={renewing} mode="renew" course={course} student={student} onClose={() => setRenewing(false)} onSaved={dismiss} />
+    <CourseFormModal open={continuing} mode="continue" course={course} student={student} onClose={() => setContinuing(false)} onSaved={dismiss} />
   </>
 }

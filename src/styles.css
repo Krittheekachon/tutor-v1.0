@@ -2170,6 +2170,47 @@
   font-weight: 400;
 }
 
+.copy-files-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid #f0dce4;
+  border-radius: 12px;
+  background: #fffafb;
+  color: var(--ink-soft);
+  font-size: var(--text-secondary);
+  line-height: var(--leading-secondary);
+  cursor: pointer;
+}
+
+.copy-files-option input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: var(--pink-deep);
+}
+
+.course-plan {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f5fbfe;
+  color: #54798b;
+  font-size: var(--text-secondary);
+  line-height: var(--leading-secondary);
+}
+
+.course-plan svg {
+  flex: none;
+  margin-top: 2px;
+  color: #7fa6b8;
+}
+
 /* ---------- Students summary & toolbar ---------- */
 .students-page {
   display: flex;

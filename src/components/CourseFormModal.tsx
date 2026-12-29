@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { createCourse, updateCourse } from '../lib/api'
-import { formatThaiDate, todayKey, weekdayFromDateKey } from '../lib/date'
+import { attachmentSessionId } from '../lib/attachments'
+import { calculateCourseStats } from '../lib/calc'
+import { estimateNewCoursePlan } from '../lib/courseLifecycle'
+import { addDaysKey, formatThaiDate, todayKey, weekdayFromDateKey } from '../lib/date'
 import { toThaiError } from '../lib/errors'
 import { validateSlots } from '../lib/schedule'
 import { useAppData } from '../state/AppDataContext'
@@ -8,6 +11,18 @@ import type { Course, ScheduleSlotInput, Student } from '../lib/types'
 import { FilePickerField } from './FilePickerField'
 import { makeEmptySlot, ScheduleSlotsEditor } from './ScheduleSlotsEditor'
 import { Button, Field, Icon, Modal, useToast } from './ui'
+
+function rulesToSlots(
+  rules: Array<{ weekday: number; start_time: string; end_time: string }>,
+): ScheduleSlotInput[] {
+  return [...rules]
+    .sort((a, b) => a.weekday - b.weekday || a.start_time.localeCompare(b.start_time))
+    .map((rule) => ({
+      weekday: rule.weekday,
+      start_time: rule.start_time.slice(0, 5),
+      end_time: rule.end_time.slice(0, 5),
+    }))
+}
 
 export function CourseFormModal({
   open,
@@ -18,7 +33,7 @@ export function CourseFormModal({
   onSaved,
 }: {
   open: boolean
-  mode: 'add' | 'edit' | 'renew'
+  mode: 'add' | 'edit' | 'continue'
   student: Student
   course?: Course | null
   onClose: () => void
@@ -33,6 +48,8 @@ export function CourseFormModal({
   const [price, setPrice] = useState('4000')
   const [slots, setSlots] = useState<ScheduleSlotInput[]>([])
   const [file, setFile] = useState<File | null>(null)
+  const [copySourceId, setCopySourceId] = useState('')
+  const [copyFiles, setCopyFiles] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
@@ -43,30 +60,110 @@ export function CourseFormModal({
 
   useEffect(() => {
     if (!open) return
-    setSubject(course?.subject ?? '')
-    setStartDate(course?.start_date ?? todayKey())
-    setContent(course?.content ?? '')
-    setHours(course ? String(Number((course.purchased_minutes / 60).toFixed(2))) : '8')
-    setPrice(course ? String(Number(course.price_baht)) : '4000')
-    setSlots(mode === 'add' ? [makeEmptySlot(weekdayFromDateKey(todayKey()))] : [])
+    const today = todayKey()
+    const sourceCourse = mode === 'continue' && course ? course : null
+    let continueStart = today
+    if (sourceCourse) {
+      const sourceStats = calculateCourseStats(
+        sourceCourse,
+        data?.logs ?? [],
+        data?.sessions ?? [],
+        data?.payments ?? [],
+      )
+      const afterCompletion = sourceStats.completionDate
+        ? addDaysKey(sourceStats.completionDate, 1)
+        : today
+      continueStart = afterCompletion > today ? afterCompletion : today
+    }
+
+    setSubject(sourceCourse ? sourceCourse.subject : course?.subject ?? '')
+    setStartDate(sourceCourse ? continueStart : course?.start_date ?? today)
+    setContent(mode === 'edit' ? course?.content ?? '' : '')
+    setHours(
+      course && (mode === 'edit' || mode === 'continue')
+        ? String(Number((course.purchased_minutes / 60).toFixed(2)))
+        : '8',
+    )
+    setPrice(course && (mode === 'edit' || mode === 'continue') ? String(Number(course.price_baht)) : '4000')
+    if (mode === 'continue' && sourceCourse) {
+      setSlots(
+        rulesToSlots(
+          (data?.rules ?? []).filter((rule) => rule.course_id === sourceCourse.id && rule.active),
+        ),
+      )
+      const fileCount = (data?.attachments ?? []).filter(
+        (attachment) => attachment.course_id === sourceCourse.id && !attachmentSessionId(attachment),
+      ).length
+      setCopyFiles(fileCount > 0)
+    } else if (mode === 'add') {
+      setSlots([makeEmptySlot(weekdayFromDateKey(today))])
+      setCopyFiles(false)
+    } else {
+      setSlots([])
+      setCopyFiles(false)
+    }
+    setCopySourceId('')
     setFile(null)
     setBusy(false)
     setError(null)
     setFileError(null)
   }, [open, mode, course])
 
+  const previousCourses = mode === 'add'
+    ? [...(data?.courses ?? [])]
+        .filter((item) => item.student_id === student.id)
+        .sort((a, b) => b.start_date.localeCompare(a.start_date))
+    : []
+  const copySourceCourse = copySourceId
+    ? (data?.courses ?? []).find((item) => item.id === copySourceId) ?? null
+    : null
+  const copySourceAttachmentCount = copySourceCourse
+    ? (data?.attachments ?? []).filter(
+        (attachment) => attachment.course_id === copySourceCourse.id && !attachmentSessionId(attachment),
+      ).length
+    : 0
+  const continueAttachmentCount = mode === 'continue' && course
+    ? (data?.attachments ?? []).filter(
+        (attachment) => attachment.course_id === course.id && !attachmentSessionId(attachment),
+      ).length
+    : 0
+  const copiedAttachmentCount = mode === 'continue' ? continueAttachmentCount : copySourceAttachmentCount
+  const showCopyFiles = copiedAttachmentCount > 0 && (mode === 'continue' || Boolean(copySourceId))
+  const plan = mode !== 'edit' && Number(hours) > 0
+    ? estimateNewCoursePlan({
+        startDate,
+        slots,
+        purchasedMinutes: Math.round(Number(hours) * 60),
+      })
+    : null
+
+  function handleCopySourceChange(nextId: string) {
+    setCopySourceId(nextId)
+    const source = previousCourses.find((item) => item.id === nextId)
+    if (!source) {
+      setCopyFiles(false)
+      return
+    }
+    setSubject(source.subject)
+    setSlots(
+      rulesToSlots(
+        (data?.rules ?? []).filter((rule) => rule.course_id === source.id && rule.active),
+      ),
+    )
+    const fileCount = (data?.attachments ?? []).filter(
+      (attachment) => attachment.course_id === source.id && !attachmentSessionId(attachment),
+    ).length
+    setCopyFiles(fileCount > 0)
+  }
+
   function validate(): string | null {
     if (!subject.trim()) return 'กรุณากรอกวิชา'
     if (!startDate) return 'กรุณาเลือกวันที่เริ่ม'
     const hourValue = Number(hours)
     if (!Number.isFinite(hourValue) || hourValue <= 0) return 'เวลาที่ซื้อต้องมากกว่า 0 ชั่วโมง'
-    if (mode === 'renew' && course) {
-      const actual = (data?.logs ?? []).filter(log => log.course_id === course.id).reduce((sum, log) => sum + log.actual_minutes, 0)
-      if (course.purchased_minutes + Math.round(hourValue * 60) <= actual) return 'กรุณาเพิ่มชั่วโมงให้มากกว่าเวลาที่สอนเกินไปแล้ว เพื่อให้มีชั่วโมงเรียนคงเหลือ'
-    }
     const priceValue = Number(price)
     if (!Number.isFinite(priceValue) || priceValue < 0) return 'ค่าเรียนต้องเป็น 0 บาทขึ้นไป'
-    if (mode === 'add' && slots.length > 0) {
+    if ((mode === 'add' || mode === 'continue') && slots.length > 0) {
       const slotError = validateSlots(slots)
       if (slotError) return slotError
     }
@@ -85,15 +182,15 @@ export function CourseFormModal({
     setBusy(true)
     setError(null)
     try {
-      if ((mode === 'edit' || mode === 'renew') && course) {
+      if (mode === 'edit' && course) {
         await updateCourse({
           ownerId,
           courseId: course.id,
           subject,
           startDate,
           content,
-          purchasedMinutes: Math.round(Number(hours) * 60) + (mode === 'renew' ? course.purchased_minutes : 0),
-          priceBaht: Number(price) + (mode === 'renew' ? Number(course.price_baht) : 0),
+          purchasedMinutes: Math.round(Number(hours) * 60),
+          priceBaht: Number(price),
           file,
         })
         const refreshed = await refresh()
@@ -104,6 +201,7 @@ export function CourseFormModal({
         onSaved?.(course.id)
         onClose()
       } else {
+        const sourceCourse = mode === 'continue' ? course : null
         const courseId = await createCourse({
           ownerId,
           studentId: student.id,
@@ -113,11 +211,18 @@ export function CourseFormModal({
           purchasedMinutes: Math.round(Number(hours) * 60),
           priceBaht: Number(price),
           slots,
-          file,
+          file: sourceCourse ? null : file,
+          copyFromCourseId: sourceCourse?.id ?? (copySourceId || undefined),
+          copyAttachments: sourceCourse ? copyFiles : Boolean(copySourceId) && copyFiles,
+          archiveSourceCourseId: sourceCourse?.id,
         })
         const refreshed = await refresh()
         pushToast(
-          refreshed ? 'เพิ่มคอร์สใหม่แล้ว' : 'บันทึกแล้ว แต่รีเฟรชข้อมูลไม่สำเร็จ',
+          refreshed
+            ? sourceCourse
+              ? 'ต่อคอร์สแล้ว — คอร์สเดิมเก็บเข้าคลัง'
+              : 'เพิ่มคอร์สใหม่แล้ว'
+            : 'บันทึกแล้ว แต่รีเฟรชข้อมูลไม่สำเร็จ',
           refreshed ? 'success' : 'warning',
         )
         onSaved?.(courseId)
@@ -137,13 +242,15 @@ export function CourseFormModal({
       open={open}
       onClose={onClose}
       busy={busy}
-      title={mode === 'add' ? `เพิ่มคอร์สให้ ${student.nickname}` : mode === 'renew' ? 'ต่อคอร์ส' : 'แก้ไขรายละเอียดคอร์ส'}
+      title={mode === 'add' ? `เพิ่มคอร์สให้ ${student.nickname}` : mode === 'continue' ? 'ต่อคอร์ส' : 'แก้ไขรายละเอียดคอร์ส'}
       subtitle={
         mode === 'add'
           ? 'คอร์สใหม่แยกชั่วโมง ค่าเรียน และตารางของตัวเอง'
-          : 'แก้ข้อมูลคอร์ส ส่วนตารางประจำแก้ได้จากหน้ารายละเอียดคอร์ส'
+          : mode === 'continue'
+            ? `${student.nickname} • ${course?.subject ?? ''}`
+            : 'แก้ข้อมูลคอร์ส ส่วนตารางประจำแก้ได้จากหน้ารายละเอียดคอร์ส'
       }
-      icon={mode === 'add' ? 'plus' : 'edit'}
+      icon={mode === 'add' ? 'plus' : mode === 'continue' ? 'repeat' : 'edit'}
       size="lg"
       footer={
         <>
@@ -151,7 +258,7 @@ export function CourseFormModal({
             ยกเลิก
           </Button>
           <Button type="submit" form="course-form" loading={busy} icon="check">
-            {mode === 'add' ? 'เพิ่มคอร์ส' : mode === 'renew' ? 'ยืนยันต่อคอร์ส' : 'บันทึกการแก้ไข'}
+            {mode === 'add' ? 'เพิ่มคอร์ส' : mode === 'continue' ? 'ยืนยันต่อคอร์ส' : 'บันทึกการแก้ไข'}
           </Button>
         </>
       }
@@ -162,6 +269,32 @@ export function CourseFormModal({
           <span>{student.nickname}</span>
           <span className="course-form-student-hint">คอร์สจะใช้สีประจำตัวนักเรียนนี้</span>
         </div>
+
+        {mode === 'add' && previousCourses.length > 0 && (
+          <div className="form-section form-section-tight">
+            <Field
+              label="คัดลอกจากคอร์สเดิม"
+              htmlFor="course-copy-source"
+              hint="คัดลอกวิชา ตารางประจำ และไฟล์แนบ"
+            >
+              <select
+                id="course-copy-source"
+                className="input input-select"
+                value={copySourceId}
+                onChange={(event) => handleCopySourceChange(event.target.value)}
+                disabled={busy}
+              >
+                <option value="">ไม่คัดลอก</option>
+                {previousCourses.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.subject} • เริ่ม {formatThaiDate(item.start_date)}
+                    {item.archived_at ? ' • ในคลัง' : ''}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        )}
 
         <div className="form-row">
           <Field label="วิชา" htmlFor="course-subject" required>
@@ -243,18 +376,32 @@ export function CourseFormModal({
           </Field>
         </div>
 
-        <Field label="ไฟล์แนบการสอน (ไม่บังคับ)">
-          <FilePickerField
-            file={file}
-            onChange={setFile}
-            onError={setFileError}
-            disabled={busy}
-            existingCount={existingAttachments}
-          />
-          {fileError && <p className="field-error">{fileError}</p>}
-        </Field>
+        {mode !== 'continue' && (
+          <Field label="ไฟล์แนบการสอน (ไม่บังคับ)">
+            <FilePickerField
+              file={file}
+              onChange={setFile}
+              onError={setFileError}
+              disabled={busy}
+              existingCount={existingAttachments}
+            />
+            {fileError && <p className="field-error">{fileError}</p>}
+          </Field>
+        )}
 
-        {mode === 'add' && (
+        {showCopyFiles && (
+          <label className="copy-files-option">
+            <input
+              type="checkbox"
+              checked={copyFiles}
+              onChange={(event) => setCopyFiles(event.target.checked)}
+              disabled={busy}
+            />
+            <span>คัดลอกไฟล์แนบ {copiedAttachmentCount} ไฟล์</span>
+          </label>
+        )}
+
+        {(mode === 'add' || mode === 'continue') && (
           <div className="form-section form-section-tight">
             <div className="form-section-title">
               <span className="form-step">ตาราง</span>
@@ -267,8 +414,27 @@ export function CourseFormModal({
           </div>
         )}
 
-        {mode === 'renew' && <p className="form-lead">กรอกชั่วโมงและค่าเรียนที่ซื้อเพิ่ม ระบบจะบวกกับยอดเดิมและคงตารางสอน ประวัติ และไฟล์ทั้งหมดไว้</p>}
-        {mode !== 'add' && (
+        {plan && (
+          <div className="course-plan" role="status">
+            <Icon name="calendar" size={17} />
+            <span>
+              {plan.firstSessionDate ? (
+                <>
+                  นัดแรก {formatThaiDate(plan.firstSessionDate)} • {plan.firstSessionStart}–{plan.firstSessionEnd}
+                  {plan.estimatedEndDate ? (
+                    <> • คาดว่าจบ {formatThaiDate(plan.estimatedEndDate)} ({plan.sessionCount} นัด)</>
+                  ) : plan.shortfallMinutes > 0 ? (
+                    <> • ยังประเมินวันจบไม่ได้ (ขาดอีก {plan.shortfallMinutes} นาที)</>
+                  ) : null}
+                </>
+              ) : (
+                'เพิ่มตารางประจำเพื่อคำนวณวันจบ'
+              )}
+            </span>
+          </div>
+        )}
+
+        {mode === 'edit' && (
           <div className="inline-note">
             <Icon name="repeat" size={16} />
             ต้องการเปลี่ยนวันหรือเวลาเรียนประจำ? ใช้ปุ่ม «แก้ตารางประจำ» ในรายละเอียดคอร์ส

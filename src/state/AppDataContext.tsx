@@ -7,9 +7,22 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { loadAllData } from '../lib/api'
+import { loadAllData, runFinishedCourseCleanupOnce } from '../lib/api'
 import { toThaiError } from '../lib/errors'
 import type { AppData } from '../lib/types'
+
+// กัน StrictMode เรียก cleanup ซ้ำซ้อนในรอบ mount เดียวกัน
+const cleanupRuns = new Map<string, Promise<boolean>>()
+
+function cleanupOnce(userId: string, data: AppData): Promise<boolean> {
+  const running = cleanupRuns.get(userId)
+  if (running) return running
+  const promise = runFinishedCourseCleanupOnce(userId, data).finally(() => {
+    cleanupRuns.delete(userId)
+  })
+  cleanupRuns.set(userId, promise)
+  return promise
+}
 
 interface AppDataContextValue {
   data: AppData | null
@@ -36,7 +49,14 @@ export function AppDataProvider({ userId, children }: { userId: string; children
     setData(null)
 
     loadAllData(userId)
-      .then((next) => {
+      .then(async (loaded) => {
+        let next = loaded
+        try {
+          const changed = await cleanupOnce(userId, loaded)
+          if (changed) next = await loadAllData(userId)
+        } catch {
+          // การล้างข้อมูลเก่าเป็น best effort; ยังใช้งานแอปได้ตามปกติ
+        }
         if (!active) return
         setData(next)
       })

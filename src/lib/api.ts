@@ -7,6 +7,8 @@ import {
   todayKey,
 } from './date'
 import { toThaiError } from './errors'
+import { attachmentSessionId } from './attachments'
+import { findFinishedCleanupTargets } from './courseLifecycle'
 import { selectCourseSessions } from './courseSessions'
 import { generateRuleDates, validateSlots } from './schedule'
 import {
@@ -243,6 +245,9 @@ export interface CreateCourseInput {
   priceBaht: number
   slots: ScheduleSlotInput[]
   file: File | null
+  copyFromCourseId?: string
+  copyAttachments?: boolean
+  archiveSourceCourseId?: string
 }
 
 function validateCourseFields(input: {
@@ -274,6 +279,96 @@ async function cleanupCourse(courseId: string, uploadedPath: string | string[] |
   } catch {
     // เก็บกวาดฐานข้อมูลเป็น best effort
   }
+}
+
+async function copyCourseAttachments(
+  ownerId: string,
+  sourceCourseId: string,
+  targetCourseId: string,
+): Promise<string[]> {
+  const client = requireSupabase()
+  const { data, error } = await client
+    .from('attachments')
+    .select('*')
+    .eq('course_id', sourceCourseId)
+    .eq('owner_id', ownerId)
+    .order('created_at', { ascending: true })
+  if (error) throw new Error(toThaiError(error))
+
+  const copiedPaths: string[] = []
+  const removeCopied = async () => {
+    if (copiedPaths.length === 0) return
+    try {
+      await client.storage.from(SUPABASE_BUCKET).remove(copiedPaths)
+    } catch {
+      // best effort
+    }
+  }
+
+  for (const attachment of ((data ?? []) as Attachment[]).filter((item) => !attachmentSessionId(item))) {
+    const path = `${ownerId}/${targetCourseId}/${crypto.randomUUID()}-${safeStorageFileName(attachment.file_name)}`
+    const { error: copyError } = await client.storage
+      .from(SUPABASE_BUCKET)
+      .copy(attachment.storage_path, path)
+    if (copyError) {
+      await removeCopied()
+      throw new Error(toThaiError(copyError))
+    }
+    copiedPaths.push(path)
+    const { error: insertError } = await client.from('attachments').insert({
+      owner_id: ownerId,
+      course_id: targetCourseId,
+      storage_path: path,
+      file_name: attachment.file_name,
+      mime_type: attachment.mime_type,
+      size_bytes: attachment.size_bytes,
+    })
+    if (insertError) {
+      await removeCopied()
+      throw new Error(toThaiError(insertError))
+    }
+  }
+  return copiedPaths
+}
+
+async function archiveCourseRecord(
+  courseId: string,
+  archiveStudentWhenEmpty: boolean,
+): Promise<void> {
+  const client = requireSupabase()
+  const archivedAt = new Date().toISOString()
+  const { data: courseRow, error: readError } = await client
+    .from('courses')
+    .select('id, student_id, archived_at')
+    .eq('id', courseId)
+    .single()
+  if (readError) throw new Error(toThaiError(readError))
+
+  if (!courseRow.archived_at) {
+    const { error: courseError } = await client
+      .from('courses')
+      .update({ archived_at: archivedAt })
+      .eq('id', courseId)
+    if (courseError) throw new Error(toThaiError(courseError))
+  }
+
+  if (!archiveStudentWhenEmpty) return
+
+  const { data: remaining, error: remainingError } = await client
+    .from('courses')
+    .select('id')
+    .eq('student_id', courseRow.student_id)
+    .is('archived_at', null)
+    .limit(1)
+  if (remainingError) throw new Error(toThaiError(remainingError))
+  if ((remaining ?? []).length > 0) return
+
+  const { error: studentError } = await client
+    .from('students')
+    .update({ archived_at: archivedAt })
+    .eq('id', courseRow.student_id)
+    .is('archived_at', null)
+  if (studentError) throw new Error(toThaiError(studentError))
 }
 
 export async function createStudentWithCourse(input: CreateStudentInput): Promise<string> {
@@ -352,8 +447,23 @@ export async function createCourse(input: CreateCourseInput): Promise<string> {
     if (slotError) throw new Error(slotError)
   }
 
+  const sourceCourseIds = [...new Set(
+    [input.copyFromCourseId, input.archiveSourceCourseId].filter((id): id is string => Boolean(id)),
+  )]
+  for (const sourceCourseId of sourceCourseIds) {
+    const { data: sourceCourse, error: sourceError } = await client
+      .from('courses')
+      .select('id, student_id')
+      .eq('id', sourceCourseId)
+      .single()
+    if (sourceError) throw new Error(toThaiError(sourceError))
+    if (sourceCourse.student_id !== input.studentId) {
+      throw new Error('คอร์สต้นทางไม่ใช่ของนักเรียนคนนี้')
+    }
+  }
+
   const courseId = crypto.randomUUID()
-  let uploadedPath: string | null = null
+  const cleanupPaths: string[] = []
   try {
     const { error: courseError } = await client.from('courses').insert({
       id: courseId,
@@ -384,11 +494,20 @@ export async function createCourse(input: CreateCourseInput): Promise<string> {
 
     if (input.file) {
       const uploaded = await uploadAttachment(input.ownerId, courseId, input.file)
-      uploadedPath = uploaded.storage_path
+      cleanupPaths.push(uploaded.storage_path)
+    }
+
+    if (input.copyFromCourseId && input.copyAttachments) {
+      cleanupPaths.push(...await copyCourseAttachments(input.ownerId, input.copyFromCourseId, courseId))
+    }
+
+    if (input.archiveSourceCourseId) {
+      // A new active course exists now, so the student must stay active.
+      await archiveCourseRecord(input.archiveSourceCourseId, false)
     }
     return courseId
   } catch (error) {
-    await cleanupCourse(courseId, uploadedPath)
+    await cleanupCourse(courseId, cleanupPaths)
     throw error
   }
 }
@@ -800,12 +919,7 @@ export async function deleteStudent(studentId: string, courseIds: string[]): Pro
 }
 
 export async function archiveCourse(courseId: string): Promise<void> {
-  const client = requireSupabase()
-  const { error } = await client
-    .from('courses')
-    .update({ archived_at: new Date().toISOString() })
-    .eq('id', courseId)
-  if (error) throw new Error(toThaiError(error))
+  await archiveCourseRecord(courseId, true)
 }
 
 export async function restoreCourse(courseId: string): Promise<void> {
@@ -834,14 +948,91 @@ export async function archiveStudent(studentId: string): Promise<void> {
 
 export async function restoreStudent(studentId: string): Promise<void> {
   const client = requireSupabase()
+  // Old courses stay archived; restore them individually when needed.
   const { error } = await client
     .from('students')
     .update({ archived_at: null })
     .eq('id', studentId)
   if (error) throw new Error(toThaiError(error))
-  const { error: coursesError } = await client
-    .from('courses')
-    .update({ archived_at: null })
-    .eq('student_id', studentId)
-  if (coursesError) throw new Error(toThaiError(coursesError))
+}
+
+const FINISHED_CLEANUP_FLAG = 'tutorNoteFinishedCleanupV1'
+const cleanupLocalKey = (ownerId: string) => `tutornote:finished-cleanup:v1:${ownerId}`
+
+export async function cleanupFinishedCourses(ownerId: string, data: AppData): Promise<number> {
+  const targets = findFinishedCleanupTargets(data)
+  if (targets.courseIds.length === 0 && targets.studentIds.length === 0) return 0
+
+  const client = requireSupabase()
+  const archivedAt = new Date().toISOString()
+  const chunks = <T,>(items: T[]): T[][] => {
+    const result: T[][] = []
+    for (let index = 0; index < items.length; index += 100) result.push(items.slice(index, index + 100))
+    return result
+  }
+
+  for (const ids of chunks(targets.courseIds)) {
+    const { error } = await client
+      .from('courses')
+      .update({ archived_at: archivedAt })
+      .in('id', ids)
+      .eq('owner_id', ownerId)
+    if (error) throw new Error(toThaiError(error))
+  }
+  for (const ids of chunks(targets.studentIds)) {
+    const { error } = await client
+      .from('students')
+      .update({ archived_at: archivedAt })
+      .in('id', ids)
+      .eq('owner_id', ownerId)
+    if (error) throw new Error(toThaiError(error))
+  }
+  return targets.courseIds.length + targets.studentIds.length
+}
+
+/**
+ * ล้างคอร์ส/นักเรียนที่เรียนจบแล้วหนึ่งครั้งต่อบัญชี (เก็บ marker ไว้ใน user metadata)
+ * คืนค่า true เมื่อมีการเปลี่ยนแปลงข้อมูลจริง
+ */
+export async function runFinishedCourseCleanupOnce(ownerId: string, data: AppData): Promise<boolean> {
+  try {
+    if (window.localStorage.getItem(cleanupLocalKey(ownerId)) === '1') return false
+  } catch {
+    // localStorage ใช้ไม่ได้ก็ยังตรวจต่อได้
+  }
+
+  const client = requireSupabase()
+  let user = null
+  try {
+    const { data: authData, error } = await client.auth.getUser()
+    if (!error) user = authData.user
+  } catch {
+    user = null
+  }
+  const metadata = (user?.user_metadata ?? {}) as Record<string, unknown>
+  if (metadata[FINISHED_CLEANUP_FLAG]) {
+    try {
+      window.localStorage.setItem(cleanupLocalKey(ownerId), '1')
+    } catch {
+      // ignore
+    }
+    return false
+  }
+
+  const changed = await cleanupFinishedCourses(ownerId, data)
+  try {
+    window.localStorage.setItem(cleanupLocalKey(ownerId), '1')
+  } catch {
+    // ignore
+  }
+  if (user) {
+    try {
+      await client.auth.updateUser({
+        data: { ...metadata, [FINISHED_CLEANUP_FLAG]: true },
+      })
+    } catch {
+      // local marker already prevents repeats on this device
+    }
+  }
+  return changed > 0
 }

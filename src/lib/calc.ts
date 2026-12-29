@@ -151,8 +151,9 @@ export function calculateStudentStats(
 
   const purchasedMinutes = courseStats.reduce((total, stat) => total + stat.purchasedMinutes, 0)
   const actualMinutes = courseStats.reduce((total, stat) => total + stat.actualMinutes, 0)
-  const remainingMinutes = Math.max(0, purchasedMinutes - actualMinutes)
-  const overMinutes = Math.max(0, actualMinutes - purchasedMinutes)
+  // Overrun belongs to the course that overran; it must not consume another course's hours.
+  const remainingMinutes = courseStats.reduce((total, stat) => total + stat.remainingMinutes, 0)
+  const overMinutes = courseStats.reduce((total, stat) => total + stat.overMinutes, 0)
   const progressPct = purchasedMinutes > 0 ? Math.min(100, (actualMinutes / purchasedMinutes) * 100) : 0
   const valueTaughtBaht = roundMoney(courseStats.reduce((total, stat) => total + stat.valueTaughtBaht, 0))
   const paymentTotalBaht = roundMoney(courseStats.reduce((total, stat) => total + stat.paymentTotalBaht, 0))
