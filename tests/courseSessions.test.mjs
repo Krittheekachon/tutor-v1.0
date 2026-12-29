@@ -4,7 +4,7 @@ import { build } from 'esbuild'
 const result = await build({ entryPoints: ['src/lib/courseSessions.ts'], bundle: true, write: false, format: 'esm' })
 const { isSessionOnCalendar, selectCourseSessions } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
 const now = new Date('2026-11-14T00:00:00+07:00')
-const course = { id: 'c', purchased_minutes: 180, archived_at: null }
+const course = { id: 'c', start_date: '2026-11-01', purchased_minutes: 180, archived_at: null }
 const make = (id, date, extra = {}) => ({ id, course_id: 'c', session_date: date, start_time: '09:00', end_time: '10:00', status: 'scheduled', kind: 'regular', ...extra })
 const sessions = [make('taught', '2026-11-10'), make('a', '2026-11-15'), make('b', '2026-11-22'), make('c', '2026-11-29'), make('far', '2029-11-13')]
 const logs = [{ session_id: 'taught', course_id: 'c', actual_minutes: 60 }]
@@ -17,6 +17,9 @@ assert.deepEqual(ids(sessions, course, [{ ...logs[0], actual_minutes: 180 }]), [
 const withOld = [make('old', '2026-11-05'), ...sessions]
 assert.deepEqual(ids(withOld), ['old', 'taught', 'a', 'b'], 'in-progress course keeps a past unlogged appointment available')
 assert.deepEqual(ids(withOld, course, [{ ...logs[0], actual_minutes: 180 }]), ['taught'], 'completed course hides leftover unlogged appointments')
+const beforeStart = make('before-start', '2026-10-30')
+assert.deepEqual(ids([beforeStart, ...sessions]), ['taught', 'a', 'b'], 'sessions before the course start date are not shown')
+assert.ok(ids([beforeStart, ...sessions], course, [...logs, { session_id: 'before-start', course_id: 'c', actual_minutes: 30 }]).includes('before-start'), 'taught history before the start date stays visible')
 assert.deepEqual(ids(withOld, { ...course, archived_at: '2026-11-14' }), ['taught'], 'archive hides unlogged appointments')
 assert.deepEqual(ids(sessions, { ...course, archived_at: '2026-11-14' }), ['taught'], 'archive hides upcoming appointments')
 assert.deepEqual(ids(sessions, { ...course, purchased_minutes: 240 }), ['taught', 'a', 'b', 'c'], 'renewal restores the same recurring calendar')

@@ -22,6 +22,7 @@ export function selectCourseSessions<T extends Session>(course: Course, sessions
   if (!archived && remaining > 0) {
     for (const session of ordered) {
       if (logged.has(session.id) || session.status === 'canceled') continue
+      if (session.session_date < course.start_date) continue
       if (sessionEndInstant(session.session_date, session.end_time).getTime() <= now.getTime()) continue
       if (session.status !== 'moved' && session.kind !== 'extra') continue
       selected.add(session.id)
@@ -35,6 +36,7 @@ export function selectCourseSessions<T extends Session>(course: Course, sessions
       selected.add(session.id)
       continue
     }
+    if (session.session_date < course.start_date) continue
     if (past) {
       // Once the purchased hours are used up, old appointments stop resurfacing as teachable lessons.
       if (!archived && !fullyTaught) selected.add(session.id)

@@ -14,7 +14,6 @@ export interface StudentListRow {
   stats: StudentStats
   endDate: string | null
   endLabel: string
-  courseCount: number
 }
 
 export function studentListRows(data: AppData, options: {
@@ -36,7 +35,7 @@ export function studentListRows(data: AppData, options: {
         return [{
           student, courseId: null, courseSubject: null, subjects: [], schedule: 'ยังไม่ตั้งตาราง',
           rules: [], stats: calculateStudentStats([], data.logs, data.sessions, data.payments), endDate: null,
-          endLabel: 'ยังประเมินไม่ได้', courseCount: 0,
+          endLabel: 'ยังประเมินไม่ได้',
         }]
       }
       return courses.map(course => {
@@ -47,7 +46,7 @@ export function studentListRows(data: AppData, options: {
         return {
           student, courseId: course.id, courseSubject: course.subject, subjects: [course.subject],
           schedule: formatScheduleList(rules), rules, stats, endDate,
-          endLabel: endDate ? formatThaiDate(endDate) : 'ยังประเมินไม่ได้', courseCount: courses.length,
+          endLabel: endDate ? formatThaiDate(endDate) : 'ยังประเมินไม่ได้',
         }
       })
     }).sort((a, b) => {

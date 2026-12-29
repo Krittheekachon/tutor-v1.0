@@ -278,10 +278,7 @@ export function StudentsPage() {
                       </span>
                       <div>
                         <strong>{row.student.nickname}</strong>
-                        <span>
-                          {row.courseCount} คอร์ส
-                          {row.student.archived_at ? ' • ในคลัง' : ''}
-                        </span>
+                        {row.student.archived_at && <span>ในคลัง</span>}
                       </div>
                     </div>
                   </td>
@@ -435,7 +432,6 @@ function StudentMobileCard({ row, onOpen }: { row: StudentRow; onOpen: () => voi
           </span>
           <div>
             <strong>{row.student.nickname}</strong>
-            <span>{row.courseCount} คอร์ส</span>
           </div>
         </div>
         {row.student.archived_at ? (
