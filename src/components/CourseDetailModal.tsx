@@ -322,7 +322,7 @@ export function CourseDetailModal({
         {isArchived && (
           <div className="inline-note">
             <Icon name="archive" size={16} />
-            คอร์สนี้ถูกซ่อนจากรายการและตารางนัดในอนาคต แต่ประวัติการสอน ไฟล์ และการรับเงินยังเปิดดูได้
+            คอร์สนี้ถูกซ่อนจากรายการและปฏิทินทั้งหมด แต่ประวัติการสอน ไฟล์ และการรับเงินยังเปิดดูได้
           </div>
         )}
 
@@ -631,7 +631,7 @@ export function CourseDetailModal({
       <ConfirmDialog
         open={confirmAction === 'archive'}
         title="เก็บคอร์สเข้าคลัง?"
-        description="คอร์สจะถูกซ่อนจากรายการและตารางนัดในอนาคต แต่ประวัตินัด การสอน ไฟล์ และการรับเงินยังเปิดดูได้"
+        description="คอร์สจะถูกซ่อนจากรายการและปฏิทินทั้งหมด แต่ประวัตินัด การสอน ไฟล์ และการรับเงินยังเปิดดูได้"
         confirmLabel="เก็บเข้าคลัง"
         tone="warning"
         busy={busy}

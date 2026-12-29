@@ -969,8 +969,15 @@ export async function deleteCourse(courseId: string): Promise<void> {
 
 export async function deleteStudent(studentId: string, courseIds: string[]): Promise<void> {
   const client = requireSupabase()
-  await assertNoHistory(courseIds)
+  // shortcut: storage cleanup and DB deletes are separate requests; retry the deletion if a later request fails.
   await removeCourseFiles(courseIds)
+  if (courseIds.length > 0) {
+    // The delete guards allow the student cascade only after its history rows are gone.
+    const { error: logsError } = await client.from('lesson_logs').delete().in('course_id', courseIds)
+    if (logsError) throw new Error(toThaiError(logsError))
+    const { error: paymentsError } = await client.from('payments').delete().in('course_id', courseIds)
+    if (paymentsError) throw new Error(toThaiError(paymentsError))
+  }
   const { error } = await client.from('students').delete().eq('id', studentId)
   if (error) throw new Error(toThaiError(error))
 }

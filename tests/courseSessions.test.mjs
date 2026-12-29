@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 
 const result = await build({ entryPoints: ['src/lib/courseSessions.ts'], bundle: true, write: false, format: 'esm' })
-const { selectCourseSessions } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+const { isSessionOnCalendar, selectCourseSessions } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
 const now = new Date('2026-11-14T00:00:00+07:00')
 const course = { id: 'c', purchased_minutes: 180, archived_at: null }
 const make = (id, date, extra = {}) => ({ id, course_id: 'c', session_date: date, start_time: '09:00', end_time: '10:00', status: 'scheduled', kind: 'regular', ...extra })
@@ -22,4 +22,8 @@ assert.deepEqual(ids(sessions, { ...course, archived_at: '2026-11-14' }), ['taug
 assert.deepEqual(ids(sessions, { ...course, purchased_minutes: 240 }), ['taught', 'a', 'b', 'c'], 'renewal restores the same recurring calendar')
 assert.deepEqual(ids([...sessions, make('extra', '2026-11-16', { kind: 'extra' })]), ['taught', 'a', 'extra'], 'extra lesson consumes outstanding hours')
 assert.deepEqual(ids([...sessions, make('other', '2026-11-15', { course_id: 'other' })]), ['taught', 'a', 'b'], 'other courses do not leak into history')
-console.log('PASS: course boundary, cancellation, move, actual duration, completion, archive, renewal and extra lesson')
+const activeStudent = { id: 's', archived_at: null }
+assert.equal(isSessionOnCalendar(course, activeStudent), true, 'active course and student show on the calendar')
+assert.equal(isSessionOnCalendar({ ...course, archived_at: '2026-11-14' }, activeStudent), false, 'archived courses disappear from the calendar')
+assert.equal(isSessionOnCalendar(course, { ...activeStudent, archived_at: '2026-11-14' }), false, 'archived students disappear from the calendar')
+console.log('PASS: course boundary, cancellation, move, actual duration, completion, archive, calendar visibility, renewal and extra lesson')

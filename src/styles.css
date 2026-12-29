@@ -2927,20 +2927,6 @@
   margin-top: 8px;
 }
 
-.admin-hint {
-  display: flex;
-  align-items: flex-start;
-  gap: 5px;
-  margin-top: 9px;
-  color: #a3815e;
-  font-size: 9.5px;
-}
-
-.admin-hint svg {
-  flex: none;
-  margin-top: 1px;
-}
-
 /* ---------- Course detail ---------- */
 .course-detail-top {
   display: flex;

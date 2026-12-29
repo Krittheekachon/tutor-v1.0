@@ -2,6 +2,7 @@ import { attachmentSessionId } from '../lib/attachments'
 import { useMemo, useState } from 'react'
 import { cancelSession, restoreSession } from '../lib/api'
 import { calculateCourseStats } from '../lib/calc'
+import { isSessionOnCalendar } from '../lib/courseSessions'
 import { hexToRgba } from '../lib/color'
 import {
   CALENDAR_WEEKDAY_HEADERS,
@@ -125,11 +126,9 @@ export function DashboardPage({
       const course = courseById.get(session.course_id)
       const student = course ? studentById.get(course.student_id) : null
       if (!course || !student) return false
-      const isFuture = sessionEndInstant(session.session_date, session.end_time).getTime() > now.getTime()
-      if (isFuture && (course.archived_at || student.archived_at)) return false
-      return true
+      return isSessionOnCalendar(course, student)
     })
-  }, [data, courseById, studentById, now])
+  }, [data, courseById, studentById])
 
   const sessionsByDate = useMemo(() => groupSessionsByDate(visibleSessions), [visibleSessions])
   const view = yearMonthFromKey(selectedDate)

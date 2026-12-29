@@ -1,5 +1,9 @@
 import { sessionDurationMinutes, sessionEndInstant } from './date'
-import type { Course, LessonLog, Session } from './types'
+import type { Course, LessonLog, Session, Student } from './types'
+
+export function isSessionOnCalendar(course: Course, student: Student): boolean {
+  return !course.archived_at && !student.archived_at
+}
 
 // Keep recorded history; allocate only the outstanding hours to upcoming appointments.
 // Re-evaluated after every refresh, including moves, cancellations and edited logs.

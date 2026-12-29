@@ -81,9 +81,6 @@ export function StudentDetailModal({
   )
 
   const allCourseIds = courses.map((course) => course.id)
-  const hasHistory =
-    (data?.logs ?? []).some((log) => allCourseIds.includes(log.course_id)) ||
-    (data?.payments ?? []).some((payment) => allCourseIds.includes(payment.course_id))
 
   if (!data) return null
 
@@ -370,7 +367,7 @@ export function StudentDetailModal({
           <div>
             <h3 className="subheading">จัดการนักเรียน</h3>
             <p className="subheading-note">
-              ถ้ามีประวัติการสอนหรือการรับเงินแล้ว ให้เก็บเข้าคลังแทนการลบ
+              ลบถาวรจะลบประวัติการสอน การรับเงิน และไฟล์ทั้งหมด — ถ้าต้องการเก็บประวัติไว้ให้ใช้ «เก็บเข้าคลัง»
             </p>
           </div>
           <div className="student-admin-actions">
@@ -388,31 +385,23 @@ export function StudentDetailModal({
                 เก็บเข้าคลัง
               </Button>
             )}
-            {!hasHistory && (
-              <Button
-                variant="ghost"
-                className="danger-text"
-                icon="trash"
-                onClick={() => setConfirmAction('delete')}
-                disabled={busy}
-              >
-                ลบข้อมูลถาวร
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              className="danger-text"
+              icon="trash"
+              onClick={() => setConfirmAction('delete')}
+              disabled={busy}
+            >
+              ลบข้อมูลถาวร
+            </Button>
           </div>
-          {hasHistory && (
-            <p className="admin-hint">
-              <Icon name="alert" size={15} />
-              พบประวัติการสอนหรือรายการรับเงิน จึงปิดการลบถาวรไว้ เพื่อไม่ให้ประวัติหาย
-            </p>
-          )}
         </div>
       </Modal>
 
       <ConfirmDialog
         open={confirmAction === 'archive'}
         title="เก็บนักเรียนเข้าคลัง?"
-        description="นักเรียนและคอร์สจะถูกซ่อนจากรายการและตารางนัดในอนาคต แต่ประวัติการสอน ไฟล์แนบ และการรับเงินยังเปิดดูได้จากคลัง"
+        description="นักเรียนและคอร์สจะถูกซ่อนจากรายการและปฏิทินทั้งหมด แต่ประวัติการสอน ไฟล์แนบ และการรับเงินยังเปิดดูได้จากคลัง"
         confirmLabel="เก็บเข้าคลัง"
         tone="warning"
         busy={busy}
@@ -424,9 +413,9 @@ export function StudentDetailModal({
 
       <ConfirmDialog
         open={confirmAction === 'delete'}
-        title="ลบข้อมูลนักเรียนถาวร?"
-        description="นักเรียน คอร์ส ตารางนัด และไฟล์แนบทั้งหมดจะถูกลบถาวรและกู้คืนไม่ได้"
-        confirmLabel="ลบถาวร"
+        title="ลบนักเรียนและประวัติทั้งหมดถาวร?"
+        description="นักเรียน คอร์ส ตารางนัด ประวัติการสอน การรับเงิน และไฟล์แนบทั้งหมดจะถูกลบถาวรและกู้คืนไม่ได้"
+        confirmLabel="ลบทั้งหมดถาวร"
         tone="danger"
         busy={busy}
         onConfirm={() => void handleDelete()}
