@@ -9,7 +9,7 @@ import {
 import { toThaiError } from './errors'
 import { attachmentSessionId } from './attachments'
 import { findFinishedCleanupTargets } from './courseLifecycle'
-import { selectCourseSessions } from './courseSessions'
+import { findStalePreStartSessionIds, selectCourseSessions } from './courseSessions'
 import { generateRuleDates, validateSlots } from './schedule'
 import {
   MAX_FILE_BYTES,
@@ -165,6 +165,21 @@ export async function loadAllData(ownerId: string): Promise<AppData> {
   ])
 
   const base: AppData = { students, courses, rules, sessions, logs, payments, attachments }
+  const staleIds = findStalePreStartSessionIds(courses, sessions, logs, attachments)
+  if (staleIds.length > 0) {
+    const staleSet = new Set(staleIds)
+    base.sessions = sessions.filter((session) => !staleSet.has(session.id))
+    try {
+      const client = requireSupabase()
+      for (let index = 0; index < staleIds.length; index += 200) {
+        const batch = staleIds.slice(index, index + 200)
+        const { error } = await client.from('sessions').delete().in('id', batch)
+        if (error) throw new Error(toThaiError(error))
+      }
+    } catch {
+      // best effort: the display filter still hides stale sessions
+    }
+  }
   const inserted = await ensureRegularSessions(ownerId, base)
   if (inserted > 0) {
     base.sessions = await fetchAll<Session>('sessions')

@@ -1,8 +1,28 @@
 import { sessionDurationMinutes, sessionEndInstant } from './date'
-import type { Course, LessonLog, Session, Student } from './types'
+import { attachmentSessionId } from './attachments'
+import type { Attachment, Course, LessonLog, Session, Student } from './types'
 
 export function isSessionOnCalendar(course: Course, student: Student): boolean {
   return !course.archived_at && !student.archived_at
+}
+
+export function findStalePreStartSessionIds(
+  courses: Course[],
+  sessions: Session[],
+  logs: LessonLog[],
+  attachments: Attachment[] = [],
+): string[] {
+  const courseById = new Map(courses.map(course => [course.id, course]))
+  const taught = new Set(logs.map(log => log.session_id))
+  const noted = new Set(attachments.map(attachmentSessionId).filter((id): id is string => Boolean(id)))
+  return sessions
+    .filter(session => {
+      const course = courseById.get(session.course_id)
+      if (!course || session.session_date >= course.start_date) return false
+      if (session.kind !== 'regular' || session.status !== 'scheduled') return false
+      return !taught.has(session.id) && !noted.has(session.id) && !(session.note ?? '').trim()
+    })
+    .map(session => session.id)
 }
 
 // Keep recorded history; allocate only the outstanding hours to upcoming appointments.
@@ -22,7 +42,6 @@ export function selectCourseSessions<T extends Session>(course: Course, sessions
   if (!archived && remaining > 0) {
     for (const session of ordered) {
       if (logged.has(session.id) || session.status === 'canceled') continue
-      if (session.session_date < course.start_date) continue
       if (sessionEndInstant(session.session_date, session.end_time).getTime() <= now.getTime()) continue
       if (session.status !== 'moved' && session.kind !== 'extra') continue
       selected.add(session.id)
@@ -36,7 +55,7 @@ export function selectCourseSessions<T extends Session>(course: Course, sessions
       selected.add(session.id)
       continue
     }
-    if (session.session_date < course.start_date) continue
+    if (session.session_date < course.start_date && session.kind === 'regular' && session.status !== 'moved') continue
     if (past) {
       // Once the purchased hours are used up, old appointments stop resurfacing as teachable lessons.
       if (!archived && !fullyTaught) selected.add(session.id)
