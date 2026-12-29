@@ -58,6 +58,8 @@ export function StudentsPage() {
   const addCourseStudent =
     data.students.find((student) => student.id === addCourseForStudentId) ?? null
   const totalLearningMinutes = rows.reduce((total, row) => total + row.stats.actualMinutes, 0)
+  const visibleStudentCount = new Set(rows.map((row) => row.student.id)).size
+  const totalStudentCount = showArchived ? archivedCount : activeCount
 
   function closeStudent() {
     setSelectedStudentId(null)
@@ -200,7 +202,7 @@ export function StudentsPage() {
           aria-label="ล้างตัวกรองวันเรียนและวิชา" onClick={() => { setWeekday(''); setSubject('') }}>ล้างตัวกรอง</button>}
         <p className="students-filter-status" role="status"
           title={weekday || subject ? 'ชั่วโมงและวันจบคำนวณจากคอร์สที่ตรงตัวกรอง' : undefined}>
-          แสดง {rows.length}{hasFilters ? ` จาก ${showArchived ? archivedCount : activeCount}` : ''} คน
+          แสดง {visibleStudentCount}{hasFilters ? ` จาก ${totalStudentCount}` : ''} คน • {rows.length} คอร์ส
         </p>
       </div>
 
@@ -242,7 +244,7 @@ export function StudentsPage() {
         <div className="student-card-grid">
           {rows.map((row) => (
             <StudentMobileCard
-              key={row.student.id}
+              key={`${row.student.id}:${row.courseId ?? 'none'}`}
               row={row}
               onOpen={() => setSelectedStudentId(row.student.id)}
             />
@@ -265,7 +267,7 @@ export function StudentsPage() {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.student.id} onClick={() => setSelectedStudentId(row.student.id)}>
+                <tr key={`${row.student.id}:${row.courseId ?? 'none'}`} onClick={() => setSelectedStudentId(row.student.id)}>
                   <td>
                     <div className="table-student">
                       <span

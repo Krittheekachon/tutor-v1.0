@@ -1055,6 +1055,22 @@
   font-weight: 500;
 }
 
+.calendar-event-subject {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 44%;
+  margin-left: auto;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.58);
+  color: #744653;
+  font-size: 8px;
+  line-height: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .calendar-event-note {
   display: inline-grid;
   place-items: center;
@@ -2747,6 +2763,12 @@
   font-size: 11.5px;
 }
 
+.student-stats-caption {
+  margin: 14px 0 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
 .student-stats-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -4334,6 +4356,12 @@
   .students-filter-status { grid-column: 1 / -1; margin: 0; }
   .students-clear-filters { grid-column: 1 / -1; justify-self: start; height: 28px; }
 }
+@media (max-width: 700px) {
+  .calendar-event-subject {
+    display: none;
+  }
+}
+
 @media (max-width: 400px) {
   .lesson-report-actions .btn { padding-inline: 12px; }
 }

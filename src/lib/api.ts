@@ -527,6 +527,43 @@ export async function updateStudent(input: {
   if (error) throw new Error(toThaiError(error))
 }
 
+async function deleteUnloggedSessionsBefore(courseId: string, startDate: string): Promise<void> {
+  const client = requireSupabase()
+  const sessionIds: string[] = []
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await client
+      .from('sessions')
+      .select('id')
+      .eq('course_id', courseId)
+      .lt('session_date', startDate)
+      .order('id', { ascending: true })
+      .range(from, from + PAGE_SIZE - 1)
+    if (error) throw new Error(toThaiError(error))
+    const page = (data ?? []) as Array<{ id: string }>
+    sessionIds.push(...page.map((row) => row.id))
+    if (page.length < PAGE_SIZE) break
+  }
+  if (sessionIds.length === 0) return
+
+  const taught = new Set<string>()
+  for (let index = 0; index < sessionIds.length; index += 200) {
+    const batch = sessionIds.slice(index, index + 200)
+    const { data, error } = await client
+      .from('lesson_logs')
+      .select('session_id')
+      .in('session_id', batch)
+    if (error) throw new Error(toThaiError(error))
+    for (const row of (data ?? []) as Array<{ session_id: string }>) taught.add(row.session_id)
+  }
+
+  const deletable = sessionIds.filter((id) => !taught.has(id))
+  for (let index = 0; index < deletable.length; index += 200) {
+    const batch = deletable.slice(index, index + 200)
+    const { error } = await client.from('sessions').delete().in('id', batch)
+    if (error) throw new Error(toThaiError(error))
+  }
+}
+
 export async function updateCourse(input: {
   ownerId: string
   courseId: string
@@ -539,6 +576,26 @@ export async function updateCourse(input: {
 }): Promise<void> {
   const client = requireSupabase()
   validateCourseFields(input)
+  const { data: currentCourse, error: currentError } = await client
+    .from('courses')
+    .select('start_date')
+    .eq('id', input.courseId)
+    .single()
+  if (currentError) throw new Error(toThaiError(currentError))
+
+  if (currentCourse.start_date !== input.startDate) {
+    // Change the schedule effects before the course row so a failed retry still detects the old start date.
+    if (input.startDate > currentCourse.start_date) {
+      await deleteUnloggedSessionsBefore(input.courseId, input.startDate)
+    }
+    const { error: rulesError } = await client
+      .from('schedule_rules')
+      .update({ effective_from: input.startDate })
+      .eq('course_id', input.courseId)
+      .eq('active', true)
+    if (rulesError) throw new Error(toThaiError(rulesError))
+  }
+
   const { error } = await client
     .from('courses')
     .update({

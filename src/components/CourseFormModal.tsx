@@ -318,6 +318,11 @@ export function CourseFormModal({
               disabled={busy}
             />
             {startDate && <p className="field-hint">{formatThaiDate(startDate)}</p>}
+            {mode === 'edit' && course && startDate && startDate !== course.start_date && (
+              <p className="field-hint">
+                นัดที่ยังไม่ได้สอนก่อนวันใหม่จะถูกยกออก และตารางประจำจะเริ่มที่วันใหม่
+              </p>
+            )}
           </Field>
         </div>
 

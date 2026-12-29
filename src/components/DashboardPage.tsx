@@ -108,6 +108,16 @@ export function DashboardPage({
     }
     return map
   }, [data, now])
+  const activeCourseCountByStudent = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const course of data?.courses ?? []) {
+      if (course.archived_at) continue
+      const student = studentById.get(course.student_id)
+      if (!student || student.archived_at) continue
+      counts.set(course.student_id, (counts.get(course.student_id) ?? 0) + 1)
+    }
+    return counts
+  }, [data, studentById])
 
   const visibleSessions = useMemo(() => {
     if (!data) return []
@@ -380,6 +390,7 @@ export function DashboardPage({
                       const isTaught = logBySession.has(session.id)
                       const statusLabel = isTaught ? 'สอนแล้ว' : isCanceled ? 'ยกเลิก' : 'ยังไม่ได้สอน'
                       const hasNote = session.note.trim().length > 0 || (data?.attachments ?? []).some(file => attachmentSessionId(file) === session.id)
+                      const showSubjectTag = (activeCourseCountByStudent.get(student.id) ?? 0) > 1
                       return (
                         <button
                           key={session.id}
@@ -395,11 +406,16 @@ export function DashboardPage({
                             if (isTaught) setSummarySessionId(session.id)
                             else setNoteSessionId(session.id)
                           }}
-                          title={`${formatTimeRange(session.start_time, session.end_time)} ${student.nickname} • ${statusLabel} • ${isTaught ? 'ดูสรุปการสอน' : hasNote ? 'ดูโน้ต' : 'เพิ่มโน้ต'}`}
-                          aria-label={`${student.nickname} ${formatTimeRange(session.start_time, session.end_time)} ${statusLabel} ${isTaught ? 'ดูสรุปการสอน' : hasNote ? 'ดูโน้ตของนัดนี้' : 'เพิ่มโน้ตของนัดนี้'}`}
+                          title={`${formatTimeRange(session.start_time, session.end_time)} ${student.nickname} • ${course.subject} • ${statusLabel} • ${isTaught ? 'ดูสรุปการสอน' : hasNote ? 'ดูโน้ต' : 'เพิ่มโน้ต'}`}
+                          aria-label={`${student.nickname} ${course.subject} ${formatTimeRange(session.start_time, session.end_time)} ${statusLabel} ${isTaught ? 'ดูสรุปการสอน' : hasNote ? 'ดูโน้ตของนัดนี้' : 'เพิ่มโน้ตของนัดนี้'}`}
                         >
                           <span className="calendar-event-time">{session.start_time.slice(0, 5)}</span>
                           <span className="calendar-event-name">{student.nickname}</span>
+                          {showSubjectTag && (
+                            <span className="calendar-event-subject" title={course.subject}>
+                              {course.subject}
+                            </span>
+                          )}
                           {hasNote && (
                             <span className="calendar-event-note" title="มีโน้ต" aria-label="มีโน้ต">
                               ✎

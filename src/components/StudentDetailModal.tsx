@@ -192,6 +192,7 @@ export function StudentDetailModal({
           </div>
         </div>
 
+        <p className="student-stats-caption">ภาพรวมทุกวิชา</p>
         <div className="student-stats-grid">
           <div className="mini-stat stat-pink">
             <span>ชั่วโมงสะสม</span>
