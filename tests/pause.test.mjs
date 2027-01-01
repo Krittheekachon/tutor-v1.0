@@ -16,7 +16,7 @@ const tables = {
     archived_at: null, paused_at: null,
   }],
   schedule_rules: [],
-  sessions: [session('taught', '2026-11-10'), session('future', '2026-11-15')],
+  sessions: [session('taught', '2026-11-10'), session('past', '2026-11-12'), session('future', '2026-11-15')],
   lesson_logs: [{
     id: 'log', owner_id: 'owner', session_id: 'taught', course_id: 'course',
     taught_on: '2026-11-10', actual_minutes: 60,
@@ -86,26 +86,26 @@ try {
   } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
   const sessionIds = async () => (await loadAllData('owner')).sessions.map(item => item.id).sort()
 
-  assert.deepEqual(await sessionIds(), ['future', 'taught'], 'active course shows taught history and future appointments')
+  assert.deepEqual(await sessionIds(), ['future', 'past', 'taught'], 'active course shows past, taught and future appointments')
   await pauseCourse('course')
   assert.ok(authUser.user_metadata.tutorNotePauseStateV1?.courses.course, 'course pause timestamp is stored in account metadata')
   assert.deepEqual(await sessionIds(), ['taught'], 'paused course hides future appointments but keeps taught history')
   await resumeCourse('course')
   assert.equal(authUser.user_metadata.tutorNotePauseStateV1?.courses.course, undefined, 'course resume clears pause timestamp')
-  assert.deepEqual(await sessionIds(), ['future', 'taught'])
+  assert.deepEqual(await sessionIds(), ['future', 'past', 'taught'])
 
   await pauseStudent('student')
   assert.ok(authUser.user_metadata.tutorNotePauseStateV1?.students.student, 'student pause timestamp is stored in account metadata')
   assert.deepEqual(await sessionIds(), ['taught'], 'paused student hides future appointments for all courses')
   await resumeStudent('student')
   assert.equal(authUser.user_metadata.tutorNotePauseStateV1?.students.student, undefined, 'student resume clears pause timestamp')
-  assert.deepEqual(await sessionIds(), ['future', 'taught'])
+  assert.deepEqual(await sessionIds(), ['future', 'past', 'taught'])
 
   await archiveCourse('course')
   assert.ok(tables.courses[0].archived_at, 'course is archived')
   assert.ok(tables.students[0].archived_at, 'last active course archives the student')
-  assert.deepEqual(await sessionIds(), ['taught'], 'archived student and course keep taught history on the calendar')
-  console.log('PASS: student and course pause hide future appointments, resume restores them, and archive keeps taught history')
+  assert.deepEqual(await sessionIds(), ['past', 'taught'], 'archived student and course keep past history on the calendar even when lessons were not logged')
+  console.log('PASS: student and course pause hide future appointments, resume restores them, and archive keeps past history')
 } finally {
   globalThis.Date = originalDate
   delete globalThis.__pauseTestClient

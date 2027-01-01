@@ -23,7 +23,7 @@ export function findStalePreStartSessionIds(
 
 // Keep recorded history; allocate only the outstanding hours to upcoming appointments.
 // Re-evaluated after every refresh, including moves, cancellations and edited logs.
-export function selectCourseSessions<T extends Session>(course: Course, sessions: T[], logs: LessonLog[], now = new Date(), options: { historyOnly?: boolean } = {}): T[] {
+export function selectCourseSessions<T extends Session>(course: Course, sessions: T[], logs: LessonLog[], now = new Date(), options: { historyOnly?: boolean; includePast?: boolean } = {}): T[] {
   const courseLogs = logs.filter(log => log.course_id === course.id)
   const logged = new Set(courseLogs.map(log => log.session_id))
   const remainingAfterLogs = Math.max(0, course.purchased_minutes - courseLogs.reduce((sum, log) => sum + log.actual_minutes, 0))
@@ -54,7 +54,7 @@ export function selectCourseSessions<T extends Session>(course: Course, sessions
     if (session.session_date < course.start_date && session.kind === 'regular' && session.status !== 'moved') continue
     if (past) {
       // Once the purchased hours are used up, old appointments stop resurfacing as teachable lessons.
-      if (!historyOnly && !fullyTaught) selected.add(session.id)
+      if ((!historyOnly && !fullyTaught) || options.includePast) selected.add(session.id)
       continue
     }
     if (historyOnly) continue

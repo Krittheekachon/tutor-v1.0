@@ -237,10 +237,12 @@ export async function loadAllData(ownerId: string): Promise<AppData> {
   const now = new Date()
   base.sessions = courses.flatMap((course) => {
     const student = studentById.get(course.student_id)
-    const historyOnly = Boolean(
-      course.archived_at || course.paused_at || student?.archived_at || student?.paused_at,
-    )
-    return selectCourseSessions(course, base.sessions, logs, now, { historyOnly })
+    const archivedView = Boolean(course.archived_at || student?.archived_at)
+    const pausedView = Boolean(course.paused_at || student?.paused_at)
+    return selectCourseSessions(course, base.sessions, logs, now, {
+      historyOnly: archivedView || pausedView,
+      includePast: archivedView,
+    })
   })
   return base
 }

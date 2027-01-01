@@ -48,6 +48,12 @@ assert.deepEqual(
 assert.deepEqual(ids(withOld, { ...course, archived_at: '2026-11-14' }), ['taught'], 'archive hides unlogged appointments')
 assert.deepEqual(ids(sessions, { ...course, archived_at: '2026-11-14' }), ['taught'], 'archive hides upcoming appointments')
 assert.deepEqual(
+  selectCourseSessions({ ...course, archived_at: '2026-11-14' }, withOld, logs, now, { historyOnly: true, includePast: true })
+    .map(session => session.id),
+  ['old', 'taught'],
+  'archived courses can keep past unlogged appointments as history',
+)
+assert.deepEqual(
   selectCourseSessions(course, sessions, logs, now, { historyOnly: true }).map(session => session.id),
   ['taught'],
   'a paused course shows taught history only',
