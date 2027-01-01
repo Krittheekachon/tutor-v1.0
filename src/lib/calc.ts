@@ -98,7 +98,7 @@ export function calculateCourseStats(
   let plannedFutureMinutes = 0
   let estimateShortfallMinutes = 0
 
-  if (remainingMinutes > 0 && !course.archived_at) {
+  if (remainingMinutes > 0 && !course.archived_at && !course.paused_at) {
     let cumulative = 0
     for (const session of futureSessions) {
       cumulative += sessionDurationMinutes(session.start_time, session.end_time)

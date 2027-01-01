@@ -184,7 +184,15 @@ export async function loadAllData(ownerId: string): Promise<AppData> {
   if (inserted > 0) {
     base.sessions = await fetchAll<Session>('sessions')
   }
-  base.sessions = courses.flatMap(course => selectCourseSessions(course, base.sessions, logs))
+  const studentById = new Map(students.map((student) => [student.id, student]))
+  const now = new Date()
+  base.sessions = courses.flatMap((course) => {
+    const student = studentById.get(course.student_id)
+    const historyOnly = Boolean(
+      course.archived_at || course.paused_at || student?.archived_at || student?.paused_at,
+    )
+    return selectCourseSessions(course, base.sessions, logs, now, { historyOnly })
+  })
   return base
 }
 
@@ -1032,6 +1040,42 @@ export async function restoreStudent(studentId: string): Promise<void> {
     .from('students')
     .update({ archived_at: null })
     .eq('id', studentId)
+  if (error) throw new Error(toThaiError(error))
+}
+
+export async function pauseStudent(studentId: string): Promise<void> {
+  const client = requireSupabase()
+  const { error } = await client
+    .from('students')
+    .update({ paused_at: new Date().toISOString() })
+    .eq('id', studentId)
+  if (error) throw new Error(toThaiError(error))
+}
+
+export async function resumeStudent(studentId: string): Promise<void> {
+  const client = requireSupabase()
+  const { error } = await client
+    .from('students')
+    .update({ paused_at: null })
+    .eq('id', studentId)
+  if (error) throw new Error(toThaiError(error))
+}
+
+export async function pauseCourse(courseId: string): Promise<void> {
+  const client = requireSupabase()
+  const { error } = await client
+    .from('courses')
+    .update({ paused_at: new Date().toISOString() })
+    .eq('id', courseId)
+  if (error) throw new Error(toThaiError(error))
+}
+
+export async function resumeCourse(courseId: string): Promise<void> {
+  const client = requireSupabase()
+  const { error } = await client
+    .from('courses')
+    .update({ paused_at: null })
+    .eq('id', courseId)
   if (error) throw new Error(toThaiError(error))
 }
 

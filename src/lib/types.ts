@@ -6,6 +6,7 @@ export interface Student {
   owner_id: string
   nickname: string
   color_hex: string
+  paused_at: string | null
   archived_at: string | null
   created_at: string
   updated_at: string
@@ -20,6 +21,7 @@ export interface Course {
   content: string
   purchased_minutes: number
   price_baht: number
+  paused_at: string | null
   archived_at: string | null
   created_at: string
   updated_at: string

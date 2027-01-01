@@ -4,7 +4,9 @@ import {
   deleteAttachment,
   deleteCourse,
   deletePayment,
+  pauseCourse,
   restoreCourse,
+  resumeCourse,
   uploadAttachment,
 } from '../lib/api'
 import { calculateCourseStats } from '../lib/calc'
@@ -127,6 +129,9 @@ export function CourseDetailModal({
   const paidTotal = payments.reduce((total, item) => total + Number(item.amount_baht), 0)
   const outstanding = Math.max(0, Number(course.price_baht) - paidTotal)
   const isArchived = Boolean(course.archived_at)
+  const isCoursePaused = Boolean(course.paused_at)
+  const isStudentPaused = Boolean(student.paused_at)
+  const isPaused = isCoursePaused || isStudentPaused
 
   async function handleArchive() {
     setBusy(true)
@@ -138,6 +143,40 @@ export function CourseDetailModal({
         refreshed ? 'success' : 'warning',
       )
       setConfirmAction(null)
+    } catch (error) {
+      pushToast(toThaiError(error), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handlePauseCourse() {
+    setBusy(true)
+    try {
+      await pauseCourse(course!.id)
+      const refreshed = await refresh()
+      pushToast(
+        refreshed
+          ? 'หยุดเรียนชั่วคราวแล้ว นัดในอนาคตจะถูกซ่อนไว้ก่อน'
+          : 'บันทึกแล้ว แต่รีเฟรชข้อมูลไม่สำเร็จ',
+        refreshed ? 'success' : 'warning',
+      )
+    } catch (error) {
+      pushToast(toThaiError(error), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleResumeCourse() {
+    setBusy(true)
+    try {
+      await resumeCourse(course!.id)
+      const refreshed = await refresh()
+      pushToast(
+        refreshed ? 'กลับมาเรียนวิชานี้ต่อแล้ว' : 'บันทึกแล้ว แต่รีเฟรชข้อมูลไม่สำเร็จ',
+        refreshed ? 'success' : 'warning',
+      )
     } catch (error) {
       pushToast(toThaiError(error), 'error')
     } finally {
@@ -239,16 +278,20 @@ export function CourseDetailModal({
 
   const endDateLabel = courseStats.completionDate
     ? formatThaiDate(courseStats.completionDate)
-    : courseStats.estimatedEndDate
+    : !isPaused && courseStats.estimatedEndDate
       ? formatThaiDate(courseStats.estimatedEndDate)
-      : 'ยังประเมินไม่ได้'
+      : isPaused && !isArchived
+        ? 'หยุดเรียนชั่วคราว'
+        : 'ยังประเมินไม่ได้'
   const endDateHint = courseStats.completionDate
     ? 'วันที่สอนครบจริงตามลำดับการสอน'
     : isArchived
       ? 'คอร์สอยู่ในคลัง จึงไม่นับนัดในอนาคต'
-      : courseStats.estimatedEndDate
-        ? 'จากนัดในอนาคตที่ยังมีผล'
-        : 'ยังประเมินไม่ได้'
+      : isPaused
+        ? 'หยุดเรียนชั่วคราวอยู่ จึงยังไม่ประเมินวันจบ'
+        : courseStats.estimatedEndDate
+          ? 'จากนัดในอนาคตที่ยังมีผล'
+          : 'ยังประเมินไม่ได้'
 
   return (
     <>
@@ -281,6 +324,7 @@ export function CourseDetailModal({
               <div className="course-title-line">
                 <h3>{course.subject}</h3>
                 {isArchived && <Badge tone="gray">คอร์สอยู่ในคลัง</Badge>}
+                {isPaused && !isArchived && <Badge tone="peach">หยุดเรียนชั่วคราว</Badge>}
                 {courseStats.completionDate && <Badge tone="green">สอนครบแล้ว</Badge>}
                 {courseStats.overMinutes > 0 && <Badge tone="peach">เกินเวลา</Badge>}
               </div>
@@ -291,6 +335,23 @@ export function CourseDetailModal({
             <Button variant="ghost" size="sm" icon="edit" onClick={() => setCourseFormOpen(true)}>
               แก้ไขคอร์ส
             </Button>
+            {!isArchived && !isStudentPaused && (
+              isCoursePaused ? (
+                <Button variant="soft" size="sm" icon="refresh" onClick={() => void handleResumeCourse()} loading={busy}>
+                  กลับมาเรียนต่อ
+                </Button>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon="clock"
+                  onClick={() => void handlePauseCourse()}
+                  disabled={busy}
+                >
+                  หยุดเรียนชั่วคราว
+                </Button>
+              )
+            )}
             {isArchived ? (
               <Button variant="soft" size="sm" icon="restore" onClick={() => void handleRestore()} loading={busy}>
                 นำกลับจากคลัง
@@ -322,7 +383,16 @@ export function CourseDetailModal({
         {isArchived && (
           <div className="inline-note">
             <Icon name="archive" size={16} />
-            คอร์สนี้ถูกซ่อนจากรายการและปฏิทินทั้งหมด แต่ประวัติการสอน ไฟล์ และการรับเงินยังเปิดดูได้
+            คอร์สอยู่ในคลังและซ่อนจากรายการ แต่ประวัตินัดที่สอนแล้วยังแสดงในปฏิทิน ส่วนไฟล์และการรับเงินยังเปิดดูได้
+          </div>
+        )}
+
+        {isPaused && !isArchived && (
+          <div className="inline-note">
+            <Icon name="clock" size={16} />
+            {isStudentPaused
+              ? 'นักเรียนหยุดเรียนชั่วคราวอยู่ นัดของคอร์สนี้จะยังไม่แสดงจนกว่าจะกลับมาเรียนต่อ'
+              : 'คอร์สนี้หยุดเรียนชั่วคราวอยู่ นัดในอนาคตจะยังไม่แสดงจนกว่าจะกลับมาเรียนต่อ'}
           </div>
         )}
 
@@ -361,6 +431,7 @@ export function CourseDetailModal({
             {!courseStats.completionDate &&
               !courseStats.estimatedEndDate &&
               !isArchived &&
+              !isPaused &&
               courseStats.estimateShortfallMinutes > 0 && (
                 <span className="shortfall-note">
                   ต้องนัดเพิ่ม {formatDuration(courseStats.estimateShortfallMinutes)}
@@ -411,7 +482,7 @@ export function CourseDetailModal({
                 size="sm"
                 icon="calendar-plus"
                 onClick={() => setExtraOpen(true)}
-                disabled={isArchived}
+                disabled={isArchived || isPaused}
               >
                 เพิ่มนัดนอกรอบ
               </Button>
@@ -631,7 +702,7 @@ export function CourseDetailModal({
       <ConfirmDialog
         open={confirmAction === 'archive'}
         title="เก็บคอร์สเข้าคลัง?"
-        description="คอร์สจะถูกซ่อนจากรายการและปฏิทินทั้งหมด แต่ประวัตินัด การสอน ไฟล์ และการรับเงินยังเปิดดูได้"
+        description="คอร์สจะย้ายไปอยู่คลังและซ่อนจากรายการ แต่ประวัตินัดที่สอนแล้วยังแสดงในปฏิทิน ส่วนไฟล์และการรับเงินยังเปิดดูได้"
         confirmLabel="เก็บเข้าคลัง"
         tone="warning"
         busy={busy}

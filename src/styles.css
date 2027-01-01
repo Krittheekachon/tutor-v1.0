@@ -2320,6 +2320,7 @@
   color: #8e727e;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .segment-toggle button.is-active {
@@ -3997,6 +3998,8 @@
   .segment-toggle button {
     flex: 1;
     justify-content: center;
+    gap: 4px;
+    padding: 6px 6px;
   }
 
   .students-search {

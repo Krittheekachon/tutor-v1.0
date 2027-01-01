@@ -29,6 +29,16 @@ try {
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
   await page.waitForSelector('#students-sort')
   assert.equal(await page.$eval('.students-filter-status', element => element.textContent.trim()), 'แสดง 3 คน • 4 คอร์ส')
+  const switchTab = label => page.evaluate(label => {
+    const button = [...document.querySelectorAll('.segment-toggle button')]
+      .find(item => item.textContent.includes(label))
+    button?.click()
+  }, label)
+  await switchTab('พักเรียน')
+  await page.waitForFunction(() => document.querySelector('.students-filter-status')?.textContent.trim() === 'แสดง 1 คน • 0 คอร์ส')
+  assert.ok(await page.$eval('.students-table tbody', element => element.textContent.includes('หยุดเรียนชั่วคราว')))
+  await switchTab('กำลังเรียน')
+  await page.waitForFunction(() => document.querySelector('.students-filter-status')?.textContent.trim() === 'แสดง 3 คน • 4 คอร์ส')
   assert.ok(await page.$eval('.students-sort-direction', element => element.disabled))
   assert.equal(await page.$$eval('#students-sort option', elements => elements.length), 3)
   await page.select('#students-sort', 'remaining')

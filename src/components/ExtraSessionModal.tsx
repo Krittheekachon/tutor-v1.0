@@ -64,8 +64,11 @@ export function ExtraSessionModal({
 
   if (!data) return null
 
-  const activeStudents = data.students.filter((student) => !student.archived_at)
-  const activeCourses = data.courses.filter((course) => !course.archived_at)
+  const activeStudents = data.students.filter((student) => !student.archived_at && !student.paused_at)
+  const activeStudentIds = new Set(activeStudents.map((student) => student.id))
+  const activeCourses = data.courses.filter(
+    (course) => !course.archived_at && !course.paused_at && activeStudentIds.has(course.student_id),
+  )
   const selectedStudent = activeStudents.find((student) => student.id === selectedStudentId) ?? null
   const studentCourses = selectedStudent
     ? activeCourses.filter((course) => course.student_id === selectedStudent.id)

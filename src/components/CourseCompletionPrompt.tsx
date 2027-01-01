@@ -11,8 +11,9 @@ export function CourseCompletionPrompt() {
   const [dismissed, setDismissed] = useState<string[]>([])
   const [continuing, setContinuing] = useState(false)
   const [busy, setBusy] = useState(false)
-  const course = data?.courses.find(item => !item.archived_at && !dismissed.includes(item.id) &&
+  const course = data?.courses.find(item => !item.archived_at && !item.paused_at && !dismissed.includes(item.id) &&
     !data.students.find(student => student.id === item.student_id)?.archived_at &&
+    !data.students.find(student => student.id === item.student_id)?.paused_at &&
     item.purchased_minutes > 0 && data.logs.filter(log => log.course_id === item.id)
       .reduce((sum, log) => sum + log.actual_minutes, 0) >= item.purchased_minutes)
   const student = data?.students.find(item => item.id === course?.student_id)

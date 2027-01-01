@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { archiveStudent, deleteStudent, restoreStudent } from '../lib/api'
+import { archiveStudent, deleteStudent, pauseStudent, restoreStudent, resumeStudent } from '../lib/api'
 import { calculateStudentStats } from '../lib/calc'
 import {
   formatBaht,
@@ -79,6 +79,10 @@ export function StudentDetailModal({
       ),
     [relevantCourses, data],
   )
+  const estimatePaused =
+    !student.archived_at &&
+    (Boolean(student.paused_at) ||
+      (relevantCourses.length > 0 && relevantCourses.every((course) => Boolean(course.paused_at))))
 
   const allCourseIds = courses.map((course) => course.id)
 
@@ -117,6 +121,40 @@ export function StudentDetailModal({
         refreshed
           ? 'นำนักเรียนกลับจากคลังแล้ว คอร์สเดิมยังอยู่ในคลัง'
           : 'นำกลับแล้ว แต่รีเฟรชข้อมูลไม่สำเร็จ',
+        refreshed ? 'success' : 'warning',
+      )
+    } catch (error) {
+      pushToast(toThaiError(error), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handlePause() {
+    setBusy(true)
+    try {
+      await pauseStudent(student.id)
+      const refreshed = await refresh()
+      pushToast(
+        refreshed
+          ? 'หยุดเรียนชั่วคราวแล้ว นัดในอนาคตจะถูกซ่อนไว้ก่อน'
+          : 'บันทึกแล้ว แต่รีเฟรชข้อมูลไม่สำเร็จ',
+        refreshed ? 'success' : 'warning',
+      )
+    } catch (error) {
+      pushToast(toThaiError(error), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleResume() {
+    setBusy(true)
+    try {
+      await resumeStudent(student.id)
+      const refreshed = await refresh()
+      pushToast(
+        refreshed ? 'กลับมาเรียนต่อแล้ว' : 'บันทึกแล้ว แต่รีเฟรชข้อมูลไม่สำเร็จ',
         refreshed ? 'success' : 'warning',
       )
     } catch (error) {
@@ -180,6 +218,9 @@ export function StudentDetailModal({
                 style={{ backgroundColor: student.color_hex }}
               />
               {student.archived_at && <Badge tone="gray">อยู่ในคลัง</Badge>}
+              {student.paused_at && !student.archived_at && (
+                <Badge tone="peach">หยุดเรียนชั่วคราว</Badge>
+              )}
             </div>
             <p>
               {activeRules.length > 0
@@ -215,16 +256,20 @@ export function StudentDetailModal({
             <strong className="mini-stat-date">
               {stats.completionDate || stats.estimatedEndDate
                 ? formatThaiDate((stats.completionDate ?? stats.estimatedEndDate) as string)
-                : 'ยังประเมินไม่ได้'}
+                : estimatePaused
+                  ? 'หยุดเรียนชั่วคราว'
+                  : 'ยังประเมินไม่ได้'}
             </strong>
             <small>
               {stats.completionDate
                 ? 'สอนครบตามเวลาที่ซื้อแล้ว'
-                : stats.estimatedEndDate
-                  ? 'จากตารางนัดในอนาคต'
-                  : stats.estimateShortfallMinutes > 0
-                    ? `ต้องนัดเพิ่ม ${formatDuration(stats.estimateShortfallMinutes, 'short')}`
-                    : 'ยังประเมินไม่ได้'}
+                : estimatePaused
+                  ? 'หยุดเรียนชั่วคราวอยู่ กลับมาเรียนต่อได้ทุกเมื่อ'
+                  : stats.estimatedEndDate
+                    ? 'จากตารางนัดในอนาคต'
+                    : stats.estimateShortfallMinutes > 0
+                      ? `ต้องนัดเพิ่ม ${formatDuration(stats.estimateShortfallMinutes, 'short')}`
+                      : 'ยังประเมินไม่ได้'}
             </small>
           </div>
         </div>
@@ -248,7 +293,14 @@ export function StudentDetailModal({
         {student.archived_at && (
           <div className="inline-note">
             <Icon name="archive" size={16} />
-            นักเรียนอยู่ในคลัง ต้องนำกลับจากคลังก่อนจึงจะเพิ่มคอร์สใหม่ได้ — คอร์สเดิมยังอยู่ในคลัง
+            นักเรียนอยู่ในคลัง ต้องนำกลับจากคลังก่อนจึงจะเพิ่มคอร์สใหม่ได้ — คอร์สเดิมยังอยู่ในคลัง และประวัตินัดที่สอนแล้วยังแสดงในปฏิทิน
+          </div>
+        )}
+
+        {student.paused_at && !student.archived_at && (
+          <div className="inline-note">
+            <Icon name="clock" size={16} />
+            นักเรียนหยุดเรียนชั่วคราวอยู่ นัดในอนาคตจะยังไม่แสดงจนกว่าจะกลับมาเรียนต่อ
           </div>
         )}
 
@@ -284,6 +336,9 @@ export function StudentDetailModal({
               const attachmentCount = data.attachments.filter(
                 (attachment) => attachment.course_id === course.id,
               ).length
+              const coursePaused = Boolean(
+                !student.archived_at && !course.archived_at && (student.paused_at || course.paused_at),
+              )
               return (
                 <article
                   key={course.id}
@@ -295,6 +350,9 @@ export function StudentDetailModal({
                       <div className="course-card-title">
                         <h4>{course.subject}</h4>
                         {course.archived_at && <Badge tone="gray">ในคลัง</Badge>}
+                        {coursePaused && !course.archived_at && (
+                          <Badge tone="peach">หยุดเรียนชั่วคราว</Badge>
+                        )}
                         {courseStats.completionDate && <Badge tone="green">สอนครบ</Badge>}
                       </div>
                       <p>
@@ -305,7 +363,7 @@ export function StudentDetailModal({
                       </p>
                     </div>
                     <div className="section-actions-inline">
-                      {!student.archived_at && !course.archived_at && courseStats.completionDate && (
+                      {!student.archived_at && !course.archived_at && !coursePaused && courseStats.completionDate && (
                         <Button
                           variant="primary"
                           size="sm"
@@ -346,9 +404,11 @@ export function StudentDetailModal({
                       <Icon name="calendar" size={15} />
                       {courseStats.completionDate
                         ? `จบ ${formatThaiDate(courseStats.completionDate)}`
-                        : courseStats.estimatedEndDate
-                          ? `คาดว่าจบ ${formatThaiDate(courseStats.estimatedEndDate)}`
-                          : 'ยังประเมินไม่ได้'}
+                        : coursePaused
+                          ? 'หยุดเรียนชั่วคราว'
+                          : courseStats.estimatedEndDate
+                            ? `คาดว่าจบ ${formatThaiDate(courseStats.estimatedEndDate)}`
+                            : 'ยังประเมินไม่ได้'}
                     </span>
                     {attachmentCount > 0 && (
                       <span>
@@ -367,10 +427,26 @@ export function StudentDetailModal({
           <div>
             <h3 className="subheading">จัดการนักเรียน</h3>
             <p className="subheading-note">
-              ลบถาวรจะลบประวัติการสอน การรับเงิน และไฟล์ทั้งหมด — ถ้าต้องการเก็บประวัติไว้ให้ใช้ «เก็บเข้าคลัง»
+              หยุดเรียนชั่วคราวได้โดยไม่ต้องกำหนดวัน หรือเก็บเข้าคลังเพื่อเก็บประวัติไว้ — ลบถาวรจะลบประวัติทั้งหมด
             </p>
           </div>
           <div className="student-admin-actions">
+            {!student.archived_at && (
+              student.paused_at ? (
+                <Button variant="soft" icon="refresh" onClick={() => void handleResume()} loading={busy}>
+                  กลับมาเรียนต่อ
+                </Button>
+              ) : (
+                <Button
+                  variant="ghost"
+                  icon="clock"
+                  onClick={() => void handlePause()}
+                  disabled={busy}
+                >
+                  หยุดเรียนชั่วคราว
+                </Button>
+              )
+            )}
             {student.archived_at ? (
               <Button variant="soft" icon="restore" onClick={() => void handleRestore()} loading={busy}>
                 นำกลับจากคลัง
@@ -401,7 +477,7 @@ export function StudentDetailModal({
       <ConfirmDialog
         open={confirmAction === 'archive'}
         title="เก็บนักเรียนเข้าคลัง?"
-        description="นักเรียนและคอร์สจะถูกซ่อนจากรายการและปฏิทินทั้งหมด แต่ประวัติการสอน ไฟล์แนบ และการรับเงินยังเปิดดูได้จากคลัง"
+        description="นักเรียนและคอร์สจะย้ายไปอยู่คลังและซ่อนจากรายการ แต่ประวัตินัดที่สอนแล้วยังแสดงในปฏิทิน ส่วนไฟล์แนบและการรับเงินยังเปิดดูได้จากคลัง"
         confirmLabel="เก็บเข้าคลัง"
         tone="warning"
         busy={busy}

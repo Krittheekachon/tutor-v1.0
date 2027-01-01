@@ -30,7 +30,7 @@ export function StudentsPage() {
   const [sort, setSort] = useState<StudentSort>('name')
   const [weekday, setWeekday] = useState('')
   const [subject, setSubject] = useState('')
-  const [showArchived, setShowArchived] = useState(false)
+  const [view, setView] = useState<'active' | 'paused' | 'archived'>('active')
   const [addStudentOpen, setAddStudentOpen] = useState(false)
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null)
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null)
@@ -38,20 +38,25 @@ export function StudentsPage() {
   const [addCourseForStudentId, setAddCourseForStudentId] = useState<string | null>(null)
 
   const rows = useMemo(() => data ? studentListRows(data, {
-    archived: showArchived, search, weekday, subject, sort,
-  }) : [], [data, showArchived, search, weekday, subject, sort])
+    archived: view === 'archived', paused: view === 'paused', search, weekday, subject, sort,
+  }) : [], [data, view, search, weekday, subject, sort])
   const subjects = useMemo(() => {
     if (!data) return []
-    const studentIds = new Set(data.students.filter(student => Boolean(student.archived_at) === showArchived).map(student => student.id))
-    return [...new Set(data.courses.filter(course => studentIds.has(course.student_id) && (showArchived || !course.archived_at))
+    const studentIds = new Set(data.students.filter(student => {
+      if (view === 'archived') return Boolean(student.archived_at)
+      if (view === 'paused') return !student.archived_at && Boolean(student.paused_at)
+      return !student.archived_at && !student.paused_at
+    }).map(student => student.id))
+    return [...new Set(data.courses.filter(course => studentIds.has(course.student_id) && (view === 'archived' || !course.archived_at))
       .map(course => course.subject))].sort((a, b) => a.localeCompare(b, 'th'))
-  }, [data, showArchived])
+  }, [data, view])
   const hasFilters = Boolean(search.trim() || weekday || subject)
   function clearFilters() { setSearch(''); setWeekday(''); setSubject('') }
 
   if (!data) return null
 
-  const activeCount = data.students.filter((student) => !student.archived_at).length
+  const activeCount = data.students.filter((student) => !student.archived_at && !student.paused_at).length
+  const pausedCount = data.students.filter((student) => !student.archived_at && student.paused_at).length
   const archivedCount = data.students.filter((student) => student.archived_at).length
   const selectedStudent = data.students.find((student) => student.id === selectedStudentId) ?? null
   const editStudent = data.students.find((student) => student.id === editStudentId) ?? null
@@ -59,7 +64,8 @@ export function StudentsPage() {
     data.students.find((student) => student.id === addCourseForStudentId) ?? null
   const totalLearningMinutes = rows.reduce((total, row) => total + row.stats.actualMinutes, 0)
   const visibleStudentCount = new Set(rows.map((row) => row.student.id)).size
-  const totalStudentCount = showArchived ? archivedCount : activeCount
+  const courseRowCount = rows.filter((row) => row.courseId).length
+  const totalStudentCount = view === 'archived' ? archivedCount : view === 'paused' ? pausedCount : activeCount
 
   function closeStudent() {
     setSelectedStudentId(null)
@@ -116,9 +122,9 @@ export function StudentsPage() {
           <button
             type="button"
             role="tab"
-            aria-selected={!showArchived}
-            className={!showArchived ? 'is-active' : ''}
-            onClick={() => { setShowArchived(false); setSubject('') }}
+            aria-selected={view === 'active'}
+            className={view === 'active' ? 'is-active' : ''}
+            onClick={() => { setView('active'); setSubject('') }}
           >
             กำลังเรียน
             <span className="segment-count">{activeCount}</span>
@@ -126,9 +132,19 @@ export function StudentsPage() {
           <button
             type="button"
             role="tab"
-            aria-selected={showArchived}
-            className={showArchived ? 'is-active' : ''}
-            onClick={() => { setShowArchived(true); setSubject('') }}
+            aria-selected={view === 'paused'}
+            className={view === 'paused' ? 'is-active' : ''}
+            onClick={() => { setView('paused'); setSubject('') }}
+          >
+            พักเรียน
+            <span className="segment-count">{pausedCount}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'archived'}
+            className={view === 'archived' ? 'is-active' : ''}
+            onClick={() => { setView('archived'); setSubject('') }}
           >
             คลัง
             <span className="segment-count">{archivedCount}</span>
@@ -202,7 +218,7 @@ export function StudentsPage() {
           aria-label="ล้างตัวกรองวันเรียนและวิชา" onClick={() => { setWeekday(''); setSubject('') }}>ล้างตัวกรอง</button>}
         <p className="students-filter-status" role="status"
           title={weekday || subject ? 'ชั่วโมงและวันจบคำนวณจากคอร์สที่ตรงตัวกรอง' : undefined}>
-          แสดง {visibleStudentCount}{hasFilters ? ` จาก ${totalStudentCount}` : ''} คน • {rows.length} คอร์ส
+          แสดง {visibleStudentCount}{hasFilters ? ` จาก ${totalStudentCount}` : ''} คน • {courseRowCount} คอร์ส
         </p>
       </div>
 
@@ -212,24 +228,28 @@ export function StudentsPage() {
             title={
               hasFilters
                 ? 'ไม่พบนักเรียนที่ตรงตัวกรอง'
-                : showArchived
+                : view === 'archived'
                   ? 'คลังยังว่างอยู่'
-                  : 'ยังไม่มีนักเรียนในตารางสอน'
+                  : view === 'paused'
+                    ? 'ยังไม่มีนักเรียนที่พักเรียน'
+                    : 'ยังไม่มีนักเรียนในตารางสอน'
             }
             description={
               hasFilters
                 ? 'ลองเปลี่ยนคำค้นหา วันเรียน หรือวิชา หรือล้างตัวกรองเพื่อดูรายชื่อทั้งหมด'
-                : showArchived
+                : view === 'archived'
                   ? 'นักเรียนที่เก็บเข้าคลังจะมาอยู่ที่นี่ พร้อมประวัติที่เปิดดูได้'
-                  : 'เพิ่มนักเรียนคนแรก แล้วคอร์สและตารางประจำจะเริ่มต้นที่นี่'
+                  : view === 'paused'
+                    ? 'นักเรียนที่กดหยุดเรียนชั่วคราวจะมาอยู่ที่นี่ และกลับมาเรียนต่อได้ทุกเมื่อ'
+                    : 'เพิ่มนักเรียนคนแรก แล้วคอร์สและตารางประจำจะเริ่มต้นที่นี่'
             }
             action={
               hasFilters ? (
                 <Button variant="soft" icon="x" onClick={clearFilters}>
                   ล้างตัวกรอง
                 </Button>
-              ) : showArchived ? (
-                <Button variant="soft" icon="arrow-left" onClick={() => setShowArchived(false)}>
+              ) : view !== 'active' ? (
+                <Button variant="soft" icon="arrow-left" onClick={() => setView('active')}>
                   กลับไปรายชื่อที่กำลังเรียน
                 </Button>
               ) : (
@@ -279,6 +299,9 @@ export function StudentsPage() {
                       <div>
                         <strong>{row.student.nickname}</strong>
                         {row.student.archived_at && <span>ในคลัง</span>}
+                        {row.student.paused_at && !row.student.archived_at && (
+                          <span>หยุดเรียนชั่วคราว</span>
+                        )}
                       </div>
                     </div>
                   </td>
@@ -328,12 +351,12 @@ export function StudentsPage() {
                       <span>{row.endLabel}</span>
                       {row.stats.completionDate ? (
                         <Badge tone="green">สอนครบ</Badge>
-                      ) : row.endDate ? (
+                      ) : row.paused ? null : row.endDate ? (
                         <Badge tone="blue">ประมาณการ</Badge>
                       ) : (
                         <Badge tone="gray">ยังประเมินไม่ได้</Badge>
                       )}
-                      {!row.endDate && row.stats.estimateShortfallMinutes > 0 && (
+                      {!row.endDate && !row.paused && row.stats.estimateShortfallMinutes > 0 && (
                         <span className="end-shortfall">
                           ต้องนัดเพิ่ม {formatDuration(row.stats.estimateShortfallMinutes, 'short')}
                         </span>
@@ -436,6 +459,8 @@ function StudentMobileCard({ row, onOpen }: { row: StudentRow; onOpen: () => voi
         </div>
         {row.student.archived_at ? (
           <Badge tone="gray">ในคลัง</Badge>
+        ) : row.paused ? (
+          <Badge tone="peach">หยุดเรียนชั่วคราว</Badge>
         ) : row.stats.completionDate ? (
           <Badge tone="green">สอนครบ</Badge>
         ) : (
@@ -475,7 +500,7 @@ function StudentMobileCard({ row, onOpen }: { row: StudentRow; onOpen: () => voi
         <span>
           <Icon name="calendar" size={15} />
           {row.endLabel}
-          {!row.endDate && row.stats.estimateShortfallMinutes > 0
+          {!row.endDate && !row.paused && row.stats.estimateShortfallMinutes > 0
             ? ` • ต้องนัดเพิ่ม ${formatDuration(row.stats.estimateShortfallMinutes, 'short')}`
             : ''}
         </span>

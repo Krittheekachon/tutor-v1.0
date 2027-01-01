@@ -112,6 +112,7 @@ export function findFinishedCleanupTargets(data: AppData): {
       .filter(
         (course) =>
           !course.archived_at &&
+          !course.paused_at &&
           course.purchased_minutes > 0 &&
           (actualByCourse.get(course.id) ?? 0) >= course.purchased_minutes,
       )
@@ -126,7 +127,7 @@ export function findFinishedCleanupTargets(data: AppData): {
   }
   const studentIds = data.students
     .filter((student) => {
-      if (student.archived_at) return false
+      if (student.archived_at || student.paused_at) return false
       const courses = coursesByStudent.get(student.id) ?? []
       return (
         courses.length > 0 &&

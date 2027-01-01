@@ -2,7 +2,6 @@ import { attachmentSessionId } from '../lib/attachments'
 import { useMemo, useState } from 'react'
 import { cancelSession, restoreSession } from '../lib/api'
 import { calculateCourseStats } from '../lib/calc'
-import { isSessionOnCalendar } from '../lib/courseSessions'
 import { hexToRgba } from '../lib/color'
 import {
   CALENDAR_WEEKDAY_HEADERS,
@@ -115,8 +114,7 @@ export function DashboardPage({
     return data.sessions.filter((session) => {
       const course = courseById.get(session.course_id)
       const student = course ? studentById.get(course.student_id) : null
-      if (!course || !student) return false
-      return isSessionOnCalendar(course, student)
+      return Boolean(course && student)
     })
   }, [data, courseById, studentById])
 
@@ -170,9 +168,15 @@ export function DashboardPage({
       .filter((item): item is SessionView => item !== null)
   }, [selectedSessions, courseById, studentById, statsByCourse, logBySession, attachmentsByCourse])
 
-  const activeCourseCount = data?.courses.filter((course) => !course.archived_at).length ?? 0
-  const activeStudentCount = data?.students.filter((student) => !student.archived_at).length ?? 0
-  const hasAnyStudents = activeStudentCount > 0
+  const activeCourseCount = data?.courses.filter((course) => {
+    if (course.archived_at || course.paused_at) return false
+    const student = studentById.get(course.student_id)
+    return Boolean(student && !student.archived_at && !student.paused_at)
+  }).length ?? 0
+  const activeStudentCount = data?.students.filter(
+    (student) => !student.archived_at && !student.paused_at,
+  ).length ?? 0
+  const hasAnyStudents = (data?.students.length ?? 0) > 0
   const hasSchedule = activeCourseCount > 0
 
   const lessonView = lessonSessionId

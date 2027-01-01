@@ -12,17 +12,23 @@ export interface StudentListRow {
   schedule: string
   rules: ScheduleRule[]
   stats: StudentStats
+  paused: boolean
   endDate: string | null
   endLabel: string
 }
 
 export function studentListRows(data: AppData, options: {
-  archived: boolean; search: string; weekday: string; subject: string; sort: StudentSort
+  archived: boolean; paused?: boolean; search: string; weekday: string; subject: string; sort: StudentSort
 }) {
   const query = options.search.trim().toLocaleLowerCase('th')
   const hasFilters = Boolean(options.weekday || options.subject)
   const today = todayKey()
-  return data.students.filter(student => Boolean(student.archived_at) === options.archived)
+  const matchesView = (student: Student) => {
+    if (options.archived) return Boolean(student.archived_at)
+    if (options.paused) return !student.archived_at && Boolean(student.paused_at)
+    return !student.archived_at && !student.paused_at
+  }
+  return data.students.filter(matchesView)
     .filter(student => !query || student.nickname.toLocaleLowerCase('th').includes(query))
     .flatMap((student): StudentListRow[] => {
       const courses = data.courses.filter(course => course.student_id === student.id &&
@@ -32,21 +38,23 @@ export function studentListRows(data: AppData, options: {
           (!rule.effective_to || rule.effective_to >= today) && rule.weekday === Number(options.weekday))))
       if (courses.length === 0) {
         if (hasFilters) return []
+        const paused = Boolean(!student.archived_at && student.paused_at)
         return [{
           student, courseId: null, courseSubject: null, subjects: [], schedule: 'ยังไม่ตั้งตาราง',
-          rules: [], stats: calculateStudentStats([], data.logs, data.sessions, data.payments), endDate: null,
-          endLabel: 'ยังประเมินไม่ได้',
+          rules: [], stats: calculateStudentStats([], data.logs, data.sessions, data.payments), paused, endDate: null,
+          endLabel: paused ? 'หยุดเรียนชั่วคราว' : 'ยังประเมินไม่ได้',
         }]
       }
       return courses.map(course => {
         const rules = data.rules.filter(rule => rule.course_id === course.id && rule.active &&
           (!rule.effective_to || rule.effective_to >= today))
         const stats = calculateStudentStats([course], data.logs, data.sessions, data.payments)
-        const endDate = stats.completionDate ?? (stats.canEstimate ? stats.estimatedEndDate : null)
+        const paused = Boolean(!student.archived_at && (student.paused_at || course.paused_at))
+        const endDate = stats.completionDate ?? (paused || !stats.canEstimate ? null : stats.estimatedEndDate)
         return {
           student, courseId: course.id, courseSubject: course.subject, subjects: [course.subject],
-          schedule: formatScheduleList(rules), rules, stats, endDate,
-          endLabel: endDate ? formatThaiDate(endDate) : 'ยังประเมินไม่ได้',
+          schedule: formatScheduleList(rules), rules, stats, paused, endDate,
+          endLabel: endDate ? formatThaiDate(endDate) : paused ? 'หยุดเรียนชั่วคราว' : 'ยังประเมินไม่ได้',
         }
       })
     }).sort((a, b) => {

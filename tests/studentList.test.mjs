@@ -8,6 +8,7 @@ const students = [
   { id: 'b', nickname: 'บี', archived_at: null },
   { id: 'c', nickname: 'ซี', archived_at: null },
   { id: 'd', nickname: 'ดี', archived_at: '2026-01-01' },
+  { id: 'e', nickname: 'อี', color_hex: '#F5A9C0', archived_at: null, paused_at: '2026-01-01' },
 ]
 const courses = [
   { id: 'am', student_id: 'a', subject: 'คณิตศาสตร์', purchased_minutes: 600 },
@@ -42,6 +43,13 @@ assert.deepEqual(keys({ weekday: '2', subject: 'คณิตศาสตร์' 
 assert.deepEqual(keys({ weekday: '7' }), [])
 assert.deepEqual(keys({ search: '  บี ' }), ['bm'])
 assert.deepEqual(keys({ archived: true }), ['dm'])
+assert.deepEqual(rows({ paused: true }).map(row => row.student.id), ['e'], 'paused students have their own tab')
+assert.equal(rows({}).some(row => row.student.id === 'e'), false, 'paused students are not in the active list')
+const coursePausedData = structuredClone(data)
+coursePausedData.courses.find(course => course.id === 'as').paused_at = '2026-01-01'
+const pausedCourseRow = studentListRows(coursePausedData, options).find(row => row.courseId === 'as')
+assert.equal(pausedCourseRow.paused, true, 'course-level pause is marked on the row')
+assert.equal(pausedCourseRow.endLabel, 'หยุดเรียนชั่วคราว', 'paused course does not show a finish estimate')
 assert.equal(courses.length, data.courses.length)
 assert.equal(data.students[0].id, 'a', 'sorting must not mutate the original data')
 const partial = structuredClone(data)
