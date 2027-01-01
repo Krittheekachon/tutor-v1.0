@@ -28,7 +28,13 @@ const originalDate = globalThis.Date
 globalThis.Date = class extends originalDate {
   constructor(...args) { super(...(args.length ? args : ['2026-11-14T05:00:00Z'])) }
 }
-globalThis.__scheduleTestClient = { from(table) {
+const scheduleAuthUser = { user_metadata: {} }
+globalThis.__scheduleTestClient = {
+  auth: {
+    async getUser() { return { data: { user: scheduleAuthUser }, error: null } },
+    async updateUser({ data }) { scheduleAuthUser.user_metadata = data; return { data: { user: scheduleAuthUser }, error: null } },
+  },
+  from(table) {
   let operation = 'select', values, filters = [], start = 0, end = 999, sortKey
   const query = {
     select() { return query },

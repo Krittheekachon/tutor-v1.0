@@ -31,6 +31,46 @@ import type {
 
 const PAGE_SIZE = 1000
 const SESSION_HORIZON_MONTHS = 36
+const PAUSE_STATE_KEY = 'tutorNotePauseStateV1'
+
+interface PauseState {
+  students: Record<string, string>
+  courses: Record<string, string>
+}
+
+function readPauseState(metadata: Record<string, unknown>): PauseState {
+  const raw = metadata[PAUSE_STATE_KEY]
+  if (!raw || typeof raw !== 'object') return { students: {}, courses: {} }
+  const value = raw as Record<string, unknown>
+  const pairs = (input: unknown): Record<string, string> => {
+    if (!input || typeof input !== 'object') return {}
+    const result: Record<string, string> = {}
+    for (const [key, item] of Object.entries(input as Record<string, unknown>)) {
+      if (typeof item === 'string') result[key] = item
+    }
+    return result
+  }
+  return { students: pairs(value.students), courses: pairs(value.courses) }
+}
+
+async function loadPauseState(): Promise<PauseState> {
+  const client = requireSupabase()
+  const { data, error } = await client.auth.getUser()
+  if (error) throw new Error(toThaiError(error))
+  return readPauseState((data.user?.user_metadata ?? {}) as Record<string, unknown>)
+}
+
+async function updatePauseState(update: (state: PauseState) => PauseState): Promise<void> {
+  const client = requireSupabase()
+  const { data, error } = await client.auth.getUser()
+  if (error) throw new Error(toThaiError(error))
+  const metadata = (data.user?.user_metadata ?? {}) as Record<string, unknown>
+  const next = update(readPauseState(metadata))
+  const { error: updateError } = await client.auth.updateUser({
+    data: { ...metadata, [PAUSE_STATE_KEY]: next },
+  })
+  if (updateError) throw new Error(toThaiError(updateError))
+}
 
 const ALLOWED_FILE_MIME_TYPES = new Set([
   'application/pdf',
@@ -154,7 +194,7 @@ async function ensureRegularSessions(
 }
 
 export async function loadAllData(ownerId: string): Promise<AppData> {
-  const [students, courses, rules, sessions, logs, payments, attachments] = await Promise.all([
+  const [rawStudents, rawCourses, rules, sessions, logs, payments, attachments, pauseState] = await Promise.all([
     fetchAll<Student>('students'),
     fetchAll<Course>('courses'),
     fetchAll<ScheduleRule>('schedule_rules'),
@@ -162,7 +202,16 @@ export async function loadAllData(ownerId: string): Promise<AppData> {
     fetchAll<LessonLog>('lesson_logs'),
     fetchAll<Payment>('payments'),
     fetchAll<Attachment>('attachments'),
+    loadPauseState(),
   ])
+  const students = rawStudents.map((student) => ({
+    ...student,
+    paused_at: pauseState.students[student.id] ?? null,
+  }))
+  const courses = rawCourses.map((course) => ({
+    ...course,
+    paused_at: pauseState.courses[course.id] ?? null,
+  }))
 
   const base: AppData = { students, courses, rules, sessions, logs, payments, attachments }
   const staleIds = findStalePreStartSessionIds(courses, sessions, logs, attachments)
@@ -1044,39 +1093,33 @@ export async function restoreStudent(studentId: string): Promise<void> {
 }
 
 export async function pauseStudent(studentId: string): Promise<void> {
-  const client = requireSupabase()
-  const { error } = await client
-    .from('students')
-    .update({ paused_at: new Date().toISOString() })
-    .eq('id', studentId)
-  if (error) throw new Error(toThaiError(error))
+  await updatePauseState((state) => ({
+    ...state,
+    students: { ...state.students, [studentId]: new Date().toISOString() },
+  }))
 }
 
 export async function resumeStudent(studentId: string): Promise<void> {
-  const client = requireSupabase()
-  const { error } = await client
-    .from('students')
-    .update({ paused_at: null })
-    .eq('id', studentId)
-  if (error) throw new Error(toThaiError(error))
+  await updatePauseState((state) => {
+    const students = { ...state.students }
+    delete students[studentId]
+    return { ...state, students }
+  })
 }
 
 export async function pauseCourse(courseId: string): Promise<void> {
-  const client = requireSupabase()
-  const { error } = await client
-    .from('courses')
-    .update({ paused_at: new Date().toISOString() })
-    .eq('id', courseId)
-  if (error) throw new Error(toThaiError(error))
+  await updatePauseState((state) => ({
+    ...state,
+    courses: { ...state.courses, [courseId]: new Date().toISOString() },
+  }))
 }
 
 export async function resumeCourse(courseId: string): Promise<void> {
-  const client = requireSupabase()
-  const { error } = await client
-    .from('courses')
-    .update({ paused_at: null })
-    .eq('id', courseId)
-  if (error) throw new Error(toThaiError(error))
+  await updatePauseState((state) => {
+    const courses = { ...state.courses }
+    delete courses[courseId]
+    return { ...state, courses }
+  })
 }
 
 const FINISHED_CLEANUP_FLAG = 'tutorNoteFinishedCleanupV1'

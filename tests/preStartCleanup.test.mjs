@@ -54,7 +54,13 @@ const originalDate = globalThis.Date
 globalThis.Date = class extends originalDate {
   constructor(...args) { super(...(args.length ? args : ['2026-12-29T05:00:00Z'])) }
 }
-globalThis.__preStartCleanupClient = { from(table) {
+const cleanupAuthUser = { user_metadata: {} }
+globalThis.__preStartCleanupClient = {
+  auth: {
+    async getUser() { return { data: { user: cleanupAuthUser }, error: null } },
+    async updateUser({ data }) { cleanupAuthUser.user_metadata = data; return { data: { user: cleanupAuthUser }, error: null } },
+  },
+  from(table) {
   let operation = 'select', values, filters = [], start = 0, end = 999, sortKey
   const query = {
     select() { return query },

@@ -24,6 +24,7 @@ const tables = {
   payments: [],
   attachments: [],
 }
+const authUser = { user_metadata: {} }
 const originalDate = globalThis.Date
 globalThis.Date = class extends originalDate {
   constructor(...args) { super(...(args.length ? args : ['2026-11-14T05:00:00Z'])) }
@@ -64,7 +65,12 @@ globalThis.__pauseTestClient = { from(table) {
     },
   }
   return query
-} }
+},
+  auth: {
+    async getUser() { return { data: { user: authUser }, error: null } },
+    async updateUser({ data }) { authUser.user_metadata = data; return { data: { user: authUser }, error: null } },
+  },
+}
 
 try {
   const result = await build({ entryPoints: ['src/lib/api.ts'], bundle: true, write: false,
@@ -82,17 +88,17 @@ try {
 
   assert.deepEqual(await sessionIds(), ['future', 'taught'], 'active course shows taught history and future appointments')
   await pauseCourse('course')
-  assert.ok(tables.courses[0].paused_at, 'course pause timestamp is stored')
+  assert.ok(authUser.user_metadata.tutorNotePauseStateV1?.courses.course, 'course pause timestamp is stored in account metadata')
   assert.deepEqual(await sessionIds(), ['taught'], 'paused course hides future appointments but keeps taught history')
   await resumeCourse('course')
-  assert.equal(tables.courses[0].paused_at, null, 'course resume clears pause timestamp')
+  assert.equal(authUser.user_metadata.tutorNotePauseStateV1?.courses.course, undefined, 'course resume clears pause timestamp')
   assert.deepEqual(await sessionIds(), ['future', 'taught'])
 
   await pauseStudent('student')
-  assert.ok(tables.students[0].paused_at, 'student pause timestamp is stored')
+  assert.ok(authUser.user_metadata.tutorNotePauseStateV1?.students.student, 'student pause timestamp is stored in account metadata')
   assert.deepEqual(await sessionIds(), ['taught'], 'paused student hides future appointments for all courses')
   await resumeStudent('student')
-  assert.equal(tables.students[0].paused_at, null, 'student resume clears pause timestamp')
+  assert.equal(authUser.user_metadata.tutorNotePauseStateV1?.students.student, undefined, 'student resume clears pause timestamp')
   assert.deepEqual(await sessionIds(), ['future', 'taught'])
 
   await archiveCourse('course')
